@@ -20,6 +20,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the one of `smspp_install_rpath()`, with no test on the system or on the
   compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
 
+### Fixed
+
+- the `wasserstein_distance` and `wasserstein_ell_power` of the
+  `ScenarioReductionMetrics` of the test driver are computed, as the
+  ell-Wasserstein distance between the pool and the best distribution on
+  the selected scenarios and its ell-th power, rather than left at 0; the
+  `ell` reported is that of the `DiscreteScenarioSet`, 1 by default
+
+- `ScenarioReductionSolver` and `CSSCScenarioReductionSolver` measure the
+  distance between two scenarios as the Euclidean norm raised to the `ell`
+  of the `DiscreteScenarioSet`, which they ignored, so that what they
+  minimize or report is the distance whose exponent that `ell` declares;
+  with the default 1 nothing changes
+
+- the documentation of `ScenarioReductionSolver` gives the quantity that
+  the four methods minimize, what each of them does, their sources
+  (Dupacova, Groewe-Kuska and Roemisch 2003, Heitsch and Roemisch 2003) and
+  the setters with their defaults, which are not parameters of a
+  `ComputeConfig`; that of `CSSCScenarioReductionSolver` gives the MILP of
+  Step 2, the full reference of Keutchayan, Ortmann and Rei (2023), the
+  time limit, the two ways of `set_fix_with_modification()`, and says that
+  `get_var_value()` is the Wasserstein measure, not the value of the MILP
+
 ## [0.5.0] - 2026-11-16
 
 

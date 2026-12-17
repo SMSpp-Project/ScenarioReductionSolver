@@ -84,8 +84,9 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
  // Uniform weights 1/N
  f_weights.assign( N , 1.0 / static_cast< double >( N ) );
 
- // Pairwise Euclidean distances between scenario feature vectors
+ // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell()
  const auto sz = dss->get_scenarioSize();
+ const double ell = dss->get_ell();
  f_dist.assign( N , std::vector< double >( N , 0.0 ) );
  for( int i = 0 ; i < N ; ++i )
   for( int j = 0 ; j < N ; ++j ) {
@@ -95,7 +96,8 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
               - dss->get_scenario_value( f_pool_map[ j ] , d );
     d2 += dd * dd;
     }
-   f_dist[ i ][ j ] = std::sqrt( d2 );
+   f_dist[ i ][ j ] = ( ell == 1.0 ) ? std::sqrt( d2 )
+                                     : std::pow( d2 , ell / 2 );
    }
 
  reduced_atoms.assign( N , false );
@@ -642,7 +644,8 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
 
  update_reduced_atoms();
 
- // Wasserstein distance using Euclidean distances between scenario vectors
+ // ell-th power of the ell-Wasserstein distance to the best distribution
+ // supported on the representatives
  double wasserstein = 0.0;
  for( int i = 0 ; i < n ; ++i ) {
   double min_d = std::numeric_limits< double >::infinity();

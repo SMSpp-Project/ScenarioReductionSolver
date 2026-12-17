@@ -7,6 +7,52 @@
  * BestFit and FirstFit (local search), selecting K representative scenarios by
  * minimising the (weighted) Wasserstein distance to the full set.
  *
+ * ### The problem
+ *
+ * Given the N scenarios \f$ \xi_1 , \dots , \xi_N \f$ of the pool of the
+ * DiscreteScenarioSet, with probabilities \f$ p_i \f$ (those of its pool,
+ * normalized), and the ground cost
+ * \f$ c_{ij} = \| \xi_i - \xi_j \|_2^\ell \f$ with \f$ \ell \f$ given by
+ * DiscreteScenarioSet::get_ell() (1 by default), every method chooses a set
+ * \f$ R \f$ of K scenarios that makes small
+ * \f[
+ *   D( R ) = \sum_{ i = 1 }^N p_i \min_{ j \in R } c_{ij} \;,
+ * \f]
+ * the \f$ \ell \f$-th power of the \f$ \ell \f$-Wasserstein distance
+ * between the distribution of the pool and the best one supported on
+ * \f$ R \f$, which gives each \f$ j \in R \f$ the probabilities of the
+ * scenarios nearest to it; for \f$ \ell = 1 \f$ this is the optimal
+ * redistribution of [Dupacova, Groewe-Kuska and Roemisch, "Scenario
+ * reduction in stochastic programming: an approach using probability
+ * metrics", Math. Programming 95(3) (2003), 493-511], and get_var_solution()
+ * gives these assignments and weights. get_var_value() returns
+ * \f$ D( R ) \f$. The methods are:
+ *
+ * - Baseline: the K scenarios of largest probability, regardless of the
+ *   distances;
+ *
+ * - Dupacova: the forward selection of Dupacova et al. (2003), as in
+ *   [Heitsch and Roemisch, "Scenario reduction algorithms in stochastic
+ *   programming", Comput. Optim. Appl. 24 (2003), 187-206]: starting from
+ *   \f$ R = \emptyset \f$, K times the scenario \f$ j \notin R \f$ that
+ *   minimizes \f$ D( R \cup \{ j \} ) \f$ is added to \f$ R \f$, in
+ *   \f$ O( K N^2 ) \f$ time;
+ *
+ * - BestFit and FirstFit: a local search from K scenarios drawn at random
+ *   (by the generator of set_seed()), which swaps a \f$ i \in R \f$ with a
+ *   \f$ j \notin R \f$ as long as the swap decreases \f$ D \f$: BestFit
+ *   takes the swap of least \f$ D \f$ among all, FirstFit the first one
+ *   that decreases it (in the order of \f$ R \f$, shuffled at every pass if
+ *   set_shuffle( true )); both stop at a local minimum w.r.t. single swaps,
+ *   the K-medoids swap of the partitioning around medoids, which is our
+ *   choice of local search rather than a method of the papers above.
+ *
+ * The parameters are given by the setters set_nb_reduced() (K, no default:
+ * compute() throws std::logic_error unless \f$ 0 < K \le N \f$),
+ * set_algorithm() (Dupacova by default), set_shuffle() (false) and
+ * set_seed() (12345); they are not parameters of a ComputeConfig, and
+ * set_par() does not know them.
+ *
  * The solver reads the scenario vectors directly from the
  * DiscreteScenarioSet held by the ScenarioReductionBlock, as
  * CSSCScenarioReductionSolver does, and builds from them the weights and
@@ -128,7 +174,7 @@ private:
  std::vector< Index > ind_red;            ///< representatives (relative)
  std::vector< Index > indices_to_choose;  ///< non-representative indices
  std::vector< bool >  reduced_atoms;      ///< mask of representatives
- double f_solution_value = 0.0;           ///< Wasserstein distance achieved
+ double f_solution_value = 0.0;           ///< D( R ), see the file notes
 
  /*-------- ported algorithms (operate only on f_dist / f_weights) ---------*/
  int    compute_dupacova();

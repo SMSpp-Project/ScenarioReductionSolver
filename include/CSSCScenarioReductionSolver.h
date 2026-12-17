@@ -22,10 +22,38 @@
  *    V, where V[i][j] is the cost of solving scenario j's recourse problem
  *    with the here-and-now decision fixed at scenario i's own optimum
  *    (V[i][i] is scenario i solved on its own, nothing fixed).
- * -  solve_cssc_milp() (Step 2): given V, solve a small MILP (Keutchayan et
- *    al., eq. 24-29) that partitions the N scenarios into K clusters, one
- *    representative per cluster, minimizing the average within-cluster cost
- *    discrepancy.
+ * -  solve_cssc_milp() (Step 2): given V, solve a small MILP that
+ *    partitions the N scenarios into K clusters, one representative per
+ *    cluster, minimizing the average within-cluster cost discrepancy:
+ *    \f[
+ *      \min \frac{1}{N} \sum_{j} t_j \quad \mbox{s.t.} \quad
+ *      t_j \ge \Bigl| \sum_{i} ( V_{ji} - V_{jj} ) x_{ij} \Bigr| \,,\;
+ *      x_{ij} \le u_j \,,\; x_{jj} = u_j \,,\;
+ *      \sum_j x_{ij} = 1 \,,\; \sum_j u_j = K \,,\;
+ *      x , u \in \{ 0 , 1 \} \,,
+ *    \f]
+ *    where \f$ u_j = 1 \f$ if scenario \f$ j \f$ is a representative,
+ *    \f$ x_{ij} = 1 \f$ if scenario \f$ i \f$ is in its cluster, and
+ *    \f$ x_{ij} = 0 \f$ is fixed when the decision of \f$ j \f$ is
+ *    infeasible for \f$ i \f$; the absolute value is taken of the sum, so
+ *    that deviations of opposite sign within a cluster cancel. This is the
+ *    cost-space scenario clustering of [Keutchayan, Ortmann and Rei,
+ *    "Problem-driven scenario clustering in stochastic optimization",
+ *    Comput. Manag. Sci. 20 (2023), article 13]. The MILP is solved by the
+ *    Solver of the BlockSolverConfig of set_milp_config(), with time limit
+ *    set_milp_time_limit() (120 s by default, none if not positive): on
+ *    kStopTime or kStopIter the best feasible clustering is taken, and if
+ *    there is none compute() throws std::runtime_error.
+ *
+ * The representatives get the probabilities of their clusters, the
+ * scenarios having uniform probability 1/N (those of the pool are not
+ * used). get_var_value() is not the value of the MILP: it is
+ * \f$ \sum_i \frac{1}{N} \min_{ j \in R } \| \xi_i - \xi_j \|_2^\ell \f$,
+ * with \f$ \ell \f$ from DiscreteScenarioSet::get_ell(), i.e., the
+ * \f$ \ell \f$-th power of the \f$ \ell \f$-Wasserstein distance from the
+ * pool to the best distribution supported on the representatives, the
+ * measure that ScenarioReductionSolver minimizes, so that the two can be
+ * compared.
  *
  * ### How to use
  *
@@ -130,7 +158,9 @@ public:
 
  bool has_var_solution() override { return( ! ind_red.empty() ); }
 
- /** Returns the Wasserstein distance of the selected scenario set. */
+ /** Returns the ell-th power of the ell-Wasserstein distance between the
+  * pool and the best distribution supported on the representatives [see
+  * the file notes], not the value of the MILP. */
  OFValue get_var_value() override { return( f_solution_value ); }
 
 /*--------------------------------------------------------------------------*/
@@ -177,6 +207,13 @@ public:
  /** Wall-clock time limit (seconds) for the Step-2 partitioning MILP. */
  void set_milp_time_limit( double seconds ) { f_milp_time_limit = seconds; }
 
+ /** Chooses how Step 1 tells the Solver of the inner Block that the data
+  * of a scenario have been written: true (the default), the data are
+  * written with no Modification and only the DataInjector of
+  * set_data_injector(), if any, sends the targeted one (with none, the
+  * Solver is not told); false, the data are written with their
+  * Modifications and an NBModification of the inner Block follows, so that
+  * the Solver reloads it. */
  void set_fix_with_modification( bool fwm ) { f_fix_with_mod = fwm; }
 
 /*--------------------------------------------------------------------------*/
@@ -208,7 +245,7 @@ private:
  /** Scenario weights (uniform 1/N). */
  std::vector< double > f_weights;
 
- /** Pairwise Euclidean distances between scenario feature vectors. */
+ /** Pairwise ground costs ||xi_i - xi_j||_2^ell, ell = get_ell(). */
  std::vector< std::vector< double > > f_dist;
 
  /** Solution state (set by solve_cssc_milp, read by get_var_solution). */
@@ -219,7 +256,7 @@ private:
                                          ///< index
  std::vector< Index > indices_to_choose; ///< non-representative indices
 
- double f_solution_value = 0.0;  ///< Wasserstein distance
+ double f_solution_value = 0.0;  ///< see get_var_value()
 
  std::vector< std::vector< double > > f_V_matrix;
 

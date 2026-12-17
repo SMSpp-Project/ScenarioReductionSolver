@@ -16,9 +16,11 @@
 #include "CSSCScenarioReductionSolver.h"
 #include "ScenarioReductionSolver.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iomanip>
+#include <limits>
 #include <numeric>
 #include <sstream>
 
@@ -992,6 +994,35 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
   state.reduction_metrics.probabilities.push_back( wts[ p ] );
   }
  state.reduction_metrics.ell = state.scenario_set->get_ell();
+
+ // ell-Wasserstein distance between the distribution of the pool and the
+ // best one supported on the representatives: every scenario of the pool
+ // moves its probability to the nearest representative, hence
+ // W_ell^ell = sum_i p_i min_{j in R} ||xi_i - xi_j||_2^ell
+ {
+  const auto & dss  = *state.scenario_set;
+  const double ell  = dss.get_ell();
+  const auto   pool = dss.get_selected_scenarios();
+  const auto   pw   = dss.get_pool_weights();
+  const auto   dim  = dss.get_scenarioSize();
+  const bool   uniform = ( pw.size() != pool.size() );
+  double w_ell = 0.0;
+  for( std::size_t i = 0 ; i < pool.size() ; ++i ) {
+   double min_c = std::numeric_limits< double >::infinity();
+   for( int p = 0 ; p < Ks ; ++p ) {
+    double d2 = 0.0;
+    for( DiscreteScenarioSet::ScenarioSize d = 0 ; d < dim ; ++d ) {
+     const double dd = dss.get_scenario_value( pool[ i ] , d )
+                     - dss.get_scenario_value( sel[ p ] , d );
+     d2 += dd * dd;
+     }
+    min_c = std::min( min_c , std::pow( d2 , ell / 2 ) );
+    }
+   w_ell += ( uniform ? 1.0 / pool.size() : pw[ i ] ) * min_c;
+   }
+  state.reduction_metrics.wasserstein_ell_power = w_ell;
+  state.reduction_metrics.wasserstein_distance = std::pow( w_ell , 1 / ell );
+  }
 
  // Rebuild scenario_set with only the K selected scenarios + weights
  const size_t sc_dim = state.scenario_set->get_scenarioSize();

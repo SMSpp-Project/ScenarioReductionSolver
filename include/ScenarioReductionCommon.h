@@ -92,11 +92,12 @@ struct SolutionResult {
  */
 struct ScenarioReductionMetrics {
  long long reduction_time_ms = 0;    ///< scenario reduction time (ms)
- double ell = 2.0;                   ///< ell parameter of the Wasserstein
-                                     ///< distance
- double wasserstein_distance = 0.0;  ///< computed Wasserstein-ell distance
- double wasserstein_ell_power = 0.0; ///< ell-th power of the Wasserstein
-                                     ///< distance
+ double ell = 1.0;                   ///< ell of the Wasserstein distance,
+                                     ///< DiscreteScenarioSet::get_ell()
+ double wasserstein_distance = 0.0;  ///< W_ell between the pool and the
+                                     ///< best distribution on the selected
+ double wasserstein_ell_power = 0.0; ///< W_ell^ell, i.e., sum_i p_i min_j
+                                     ///< ||xi_i - xi_j||_2^ell
 
  /** Indices of the selected representative scenarios. */
  std::vector< int > selected_indices;

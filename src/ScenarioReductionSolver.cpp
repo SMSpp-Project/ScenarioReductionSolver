@@ -78,7 +78,8 @@ void ScenarioReductionSolver::set_Block( Block * block )
  else
   f_weights.assign( nb_atoms , nb_atoms ? 1.0 / nb_atoms : 0.0 );
 
- // pairwise Euclidean distance matrix (Wasserstein ground metric)
+ // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell()
+ const double ell = dss->get_ell();
  f_dist.assign( nb_atoms , std::vector< double >( nb_atoms , 0.0 ) );
  for( Index i = 0 ; i < nb_atoms ; ++i )
   for( Index j = i + 1 ; j < nb_atoms ; ++j ) {
@@ -88,7 +89,8 @@ void ScenarioReductionSolver::set_Block( Block * block )
                     - dss->get_scenario_value( f_pool_map[ j ] , d );
     d2 += dd * dd;
     }
-   const double dist = std::sqrt( d2 );
+   const double dist = ( ell == 1.0 ) ? std::sqrt( d2 )
+                                      : std::pow( d2 , ell / 2 );
    f_dist[ i ][ j ] = dist;
    f_dist[ j ][ i ] = dist;
    }
