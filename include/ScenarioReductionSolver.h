@@ -47,11 +47,14 @@
  *   the K-medoids swap of the partitioning around medoids, which is our
  *   choice of local search rather than a method of the papers above.
  *
- * The parameters are given by the setters set_nb_reduced() (K, no default:
- * compute() throws std::logic_error unless \f$ 0 < K \le N \f$),
- * set_algorithm() (Dupacova by default), set_shuffle() (false) and
- * set_seed() (12345); they are not parameters of a ComputeConfig, and
- * set_par() does not know them.
+ * K is set_nb_reduced(), or, if that is not called (or is given 0),
+ * ScenarioReductionBlock::get_nb_reduced(); compute() throws
+ * std::logic_error unless \f$ 0 < K \le N \f$. The method is the int
+ * parameter intAlgorithm (Dupacova by default), and intShuffle (0) and
+ * intSeed (12345) are those of set_shuffle() and set_seed(): being
+ * parameters, they can be given by a ComputeConfig of a BlockSolverConfig,
+ * which is how DiscreteScenarioSet::init_representative_pool() is told
+ * which method to use.
  *
  * The solver reads the scenario vectors directly from the
  * DiscreteScenarioSet held by the ScenarioReductionBlock, as
@@ -116,6 +119,16 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
+ /// public enum for the int parameters of ScenarioReductionSolver
+ enum int_par_type_SRS {
+  intAlgorithm = intLastAlgPar ,  ///< the Algorithm, by its int value
+  intShuffle ,                    ///< FirstFit shuffles R at every pass
+  intSeed ,                       ///< seed of the local searches
+  intLastSRSPar  ///< first allowed int parameter for derived classes
+  };
+
+/*--------------------------------------------------------------------------*/
+
  ScenarioReductionSolver()           = default;
  ~ScenarioReductionSolver() override = default;
 
@@ -139,19 +152,85 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
- /** Number of representative scenarios K (0 < K <= N). */
+ /** Number of representative scenarios K (0 < K <= N); with 0, the
+  * default, K is ScenarioReductionBlock::get_nb_reduced(). */
  void set_nb_reduced( int K ) { f_K = K; }
 
  /** Select the algorithm (enum or its int value 0..3, see Algorithm:
-  * Baseline=0, Dupacova=1, BestFit=2, FirstFit=3). */
+  * Baseline=0, Dupacova=1, BestFit=2, FirstFit=3), as intAlgorithm. */
  void set_algorithm( Algorithm a ) { f_algo = a; }
- void set_algorithm( int a ) { f_algo = static_cast< Algorithm >( a ); }
+ void set_algorithm( int a ) { set_par( intAlgorithm , a ); }
 
- /** FirstFit only: shuffle the representative order each pass. */
+ /** FirstFit only: shuffle the representative order each pass, as
+  * intShuffle. */
  void set_shuffle( bool s ) { f_shuffle = s; }
 
- /** Seed for the local-search random initialisation / shuffling. */
- void set_seed( unsigned int s ) { f_rng.seed( s ); }
+ /** Seed for the local-search random initialisation / shuffling, as
+  * intSeed. */
+ void set_seed( unsigned int s ) { f_seed = s; f_rng.seed( s ); }
+
+/*--------------------------------------------------------------------------*/
+ /// sets the int parameters
+ /** Besides those of Solver, the int parameters are intAlgorithm (the int
+  * value of the Algorithm, 1 = Dupacova by default), intShuffle (0 or 1, 0
+  * by default, see set_shuffle()) and intSeed (12345 by default, see
+  * set_seed()), so that a ComputeConfig, hence a BlockSolverConfig, can
+  * set them; a value out of range throws std::invalid_argument. */
+
+ void set_par( idx_type par , int value ) override;
+
+ using Solver::set_par;
+
+/*--------------------------------------------------------------------------*/
+
+ [[nodiscard]] idx_type get_num_int_par( void ) const override {
+  return( idx_type( intLastSRSPar ) );
+  }
+
+ [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
+  if( par == intAlgorithm )
+   return( int( Algorithm::Dupacova ) );
+  if( par == intShuffle )
+   return( 0 );
+  if( par == intSeed )
+   return( 12345 );
+  return( Solver::get_dflt_int_par( par ) );
+  }
+
+ [[nodiscard]] int get_int_par( idx_type par ) const override {
+  if( par == intAlgorithm )
+   return( int( f_algo ) );
+  if( par == intShuffle )
+   return( f_shuffle ? 1 : 0 );
+  if( par == intSeed )
+   return( int( f_seed ) );
+  return( Solver::get_int_par( par ) );
+  }
+
+ [[nodiscard]] idx_type int_par_str2idx( const std::string & name )
+  const override {
+  if( name == "intAlgorithm" )
+   return( intAlgorithm );
+  if( name == "intShuffle" )
+   return( intShuffle );
+  if( name == "intSeed" )
+   return( intSeed );
+  return( Solver::int_par_str2idx( name ) );
+  }
+
+ [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
+  const override {
+  static const std::string alg = "intAlgorithm";
+  static const std::string shf = "intShuffle";
+  static const std::string sed = "intSeed";
+  if( idx == intAlgorithm )
+   return( alg );
+  if( idx == intShuffle )
+   return( shf );
+  if( idx == intSeed )
+   return( sed );
+  return( Solver::int_par_idx2str( idx ) );
+  }
 
 /*--------------------------------------------------------------------------*/
 
@@ -162,6 +241,7 @@ private:
  Index nb_reduced = 0;     ///< = f_K, validated in compute()
  Algorithm f_algo = Algorithm::Dupacova;
  bool  f_shuffle  = false;
+ unsigned int f_seed = 12345u;  ///< seed of f_rng [see set_seed()]
  std::mt19937 f_rng{ 12345u };  ///< deterministic by default (reproducible)
 
  /** Pairwise (weighted-able) distance matrix between scenario vectors. */

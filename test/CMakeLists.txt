@@ -36,7 +36,8 @@ target_link_libraries(${modName}_unit_test PRIVATE ${modNamespace}::${modName})
 smspp_copy_runtime(${modName}_unit_test)
 
 add_test(NAME ${modName}_unit_test
-         COMMAND ${modName}_unit_test)
+         COMMAND ${modName}_unit_test
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
 # ----- the label of this module's tests ------------------------------------ #
 

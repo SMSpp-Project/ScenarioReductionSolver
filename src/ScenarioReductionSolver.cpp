@@ -102,6 +102,34 @@ void ScenarioReductionSolver::set_Block( Block * block )
  }
 
 /*--------------------------------------------------------------------------*/
+/*-------------------------------- set_par ---------------------------------*/
+/*--------------------------------------------------------------------------*/
+
+void ScenarioReductionSolver::set_par( idx_type par , int value )
+{
+ switch( par ) {
+  case( intAlgorithm ):
+   if( ( value < int( Algorithm::Baseline ) ) ||
+       ( value > int( Algorithm::FirstFit ) ) )
+    throw( std::invalid_argument( "ScenarioReductionSolver::set_par: "
+                                  "intAlgorithm must be in 0 .. 3" ) );
+   f_algo = static_cast< Algorithm >( value );
+   break;
+  case( intShuffle ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument( "ScenarioReductionSolver::set_par: "
+                                  "intShuffle must be 0 or 1" ) );
+   f_shuffle = value;
+   break;
+  case( intSeed ):
+   set_seed( static_cast< unsigned int >( value ) );
+   break;
+  default:
+   Solver::set_par( par , value );
+  }
+ }
+
+/*--------------------------------------------------------------------------*/
 /*-------------------------------- compute ---------------------------------*/
 /*--------------------------------------------------------------------------*/
 
@@ -112,14 +140,20 @@ int ScenarioReductionSolver::compute( bool /*changedvars*/ )
  if( ! get_Block() )
   return( kError );
 
- if( f_K <= 0 || static_cast< Index >( f_K ) > nb_atoms )
+ // K is set_nb_reduced(), or else that of the ScenarioReductionBlock
+ long long K = f_K;
+ if( K == 0 )
+  if( auto srb = dynamic_cast< ScenarioReductionBlock * >( get_Block() ) )
+   K = srb->get_nb_reduced();
+
+ if( K <= 0 || static_cast< Index >( K ) > nb_atoms )
   throw( std::logic_error(
-   "ScenarioReductionSolver::compute: call set_nb_reduced(K) with "
-   "0 < K <= N before compute()" ) );
+   "ScenarioReductionSolver::compute: K must be 0 < K <= N, by "
+   "set_nb_reduced( K ) or ScenarioReductionBlock::set_nb_reduced( K )" ) );
 
  mod_clear();
 
- nb_reduced = static_cast< Index >( f_K );
+ nb_reduced = static_cast< Index >( K );
  indices_to_choose.clear();
  ind_red.clear();
  std::fill( reduced_atoms.begin() , reduced_atoms.end() , false );

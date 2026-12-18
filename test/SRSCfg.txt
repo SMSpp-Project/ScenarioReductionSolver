@@ -1,0 +1,52 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - -  SRSCfg.txt - - - - - - - - - - - - - - - - -
+#
+# The ComputeConfig of the ScenarioReductionSolver: the forward selection
+# of Dupacova et al. (intAlgorithm 1), with the defaults of the local
+# searches; the methods of the SRBSCfg-*.txt change intAlgorithm alone.
+#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+ComputeConfig  # exact type of the Configuration object
+
+0  # f_diff == 0 ==> the parameters not given get their default
+
+3  # number of integer parameters
+
+# now all the integer parameters
+intAlgorithm  1      # 0 baseline, 1 Dupacova, 2 BestFit, 3 FirstFit
+intShuffle    0      # FirstFit shuffles the representatives
+intSeed       12345  # seed of the local searches
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - -  END SRSCfg.txt - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

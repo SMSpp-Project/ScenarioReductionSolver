@@ -48,11 +48,9 @@ export namespace SMSpp_di_unipi_it {
  // ScenarioReductionCommon.h
  using SMSpp_di_unipi_it::ProblemHooks;
  using SMSpp_di_unipi_it::ScenarioReductionMetrics;
+ using SMSpp_di_unipi_it::ScenarioReductionOptions;
  using SMSpp_di_unipi_it::ScenarioReductionState;
  using SMSpp_di_unipi_it::SolutionResult;
- using SMSpp_di_unipi_it::get_dbl_config;
- using SMSpp_di_unipi_it::get_int_config;
- using SMSpp_di_unipi_it::get_str_config;
  using SMSpp_di_unipi_it::run_scenario_reduction_test;
 
  // ScenarioReductionSolver.h

@@ -22,6 +22,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Added
+
+- `ScenarioReductionSolver` has the int parameters `intAlgorithm`,
+  `intShuffle` and `intSeed`, those of `set_algorithm()`, `set_shuffle()`
+  and `set_seed()`, so that a `BlockSolverConfig` read from a file can say
+  which method reduces the scenarios; the module ships `SRSCfg.txt` and
+  `SRBSCfg-<method>.txt` for the four methods
+
+### Fixed
+
+- `ScenarioReductionSolver` and `CSSCScenarioReductionSolver` take K from
+  `ScenarioReductionBlock::get_nb_reduced()` when `set_nb_reduced()` is not
+  called, as when `DiscreteScenarioSet::init_representative_pool()` builds
+  them out of a `BlockSolverConfig`: before, `compute()` threw there
+
+- `CSSCScenarioReductionSolver` uses the probabilities of the pool of the
+  `DiscreteScenarioSet`, which it ignored: the deviation of a scenario in
+  the discrepancy of its cluster is weighted by them, and so are the
+  probability of a representative and `get_var_value()`; with uniform
+  probabilities nothing changes
+
+- the driver of `ScenarioReductionCommon.h` keeps its command-line options
+  in a `ScenarioReductionOptions`, rather than in a `ComputeConfig` built
+  in code that no Solver reads, and no longer changes the Solver that the
+  file of `-c` configures: the time limit (`-t`, removed) is a parameter of
+  that file; the Solver of the heuristic methods is that of the
+  `BlockSolverConfig` of `-R` (`SRBSCfg-<method>.txt` by default), rather
+  than one constructed in code, which also gives it the shuffle of `-S`
+  (removed, it was never passed on); `-m milp`, which ran Dupacova, is
+  refused
+
 - the `wasserstein_distance` and `wasserstein_ell_power` of the
   `ScenarioReductionMetrics` of the test driver are computed, as the
   ell-Wasserstein distance between the pool and the best distribution on

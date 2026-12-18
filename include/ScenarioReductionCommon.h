@@ -108,6 +108,34 @@ struct ScenarioReductionMetrics {
  };  // end( struct ScenarioReductionMetrics )
 
 /*--------------------------------------------------------------------------*/
+/*------------------------ ScenarioReductionOptions ------------------------*/
+/*--------------------------------------------------------------------------*/
+/** The command-line options of the driver [see run_scenario_reduction_test()
+ * and its -h]. They are not the configuration of any Block or Solver, which
+ * comes from the files of -c (the Solver of the stochastic problems, its
+ * time limit included), of -R (the Solver of the reduction, its method and
+ * parameters included) and of the hooks. */
+
+struct ScenarioReductionOptions {
+ int verbose = 0;           ///< -v, 0 silent, 1 normal, 2 detailed
+ int full_num = 0;          ///< -n, scenarios used, 0 = all those read
+ int reduced_num = 3;       ///< -r, K
+ int warmstart = 0;         ///< -w
+ int save_results = 0;      ///< -s
+ int load_results = 0;      ///< -L
+ int compute_vpi = 0;       ///< -p
+ int skip_full = 0;         ///< --skip-full
+
+ std::string method = "dupacova";     ///< -m
+ std::string instance;                ///< -i
+ std::string scenario_file;           ///< -f
+ std::string cache_dir = "./cache/";  ///< -d
+ std::string solver_config = "BSPar_HiGHS.txt";  ///< -c
+ std::string reduction_config;  ///< -R, "" = SRBSCfg-<method>.txt
+
+ };  // end( struct ScenarioReductionOptions )
+
+/*--------------------------------------------------------------------------*/
 /*------------------------- ScenarioReductionState -------------------------*/
 /*--------------------------------------------------------------------------*/
 /** Plain data holder for one test run. Replaces what used to be the
@@ -117,14 +145,12 @@ struct ScenarioReductionMetrics {
 
 struct ScenarioReductionState {
 
- ScenarioReductionState();
-
- ~ScenarioReductionState() { delete config; }
+ ScenarioReductionState() = default;
 
  ScenarioReductionState( const ScenarioReductionState & ) = delete;
  ScenarioReductionState & operator=( const ScenarioReductionState & ) = delete;
 
- ComputeConfig * config = nullptr;
+ ScenarioReductionOptions options;  ///< the command-line options
 
  std::unique_ptr< DiscreteScenarioSet > scenario_set;
 
@@ -189,17 +215,6 @@ struct ProblemHooks {
  std::function< std::string() > get_scenarios_directory;
 
  };  // end( struct ProblemHooks )
-
-/*--------------------------------------------------------------------------*/
-/*------------------------- Config-reading helpers -------------------------*/
-/*--------------------------------------------------------------------------*/
-
-int         get_int_config( ComputeConfig * config ,
-                            const std::string & name );
-double      get_dbl_config( ComputeConfig * config ,
-                            const std::string & name );
-std::string get_str_config( ComputeConfig * config ,
-                            const std::string & name );
 
 /*--------------------------------------------------------------------------*/
 /*---------------------- run_scenario_reduction_test -----------------------*/

@@ -81,8 +81,13 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
 
  f_N = N;
 
- // Uniform weights 1/N
- f_weights.assign( N , 1.0 / static_cast< double >( N ) );
+ // the probabilities of the pool, normalised by the DiscreteScenarioSet,
+ // uniform if the pool is not the one read above
+ const auto pw = dss->get_pool_weights();
+ if( ( pw.size() == std::size_t( N ) ) && ( pool.size() == pw.size() ) )
+  f_weights.assign( pw.begin() , pw.end() );
+ else
+  f_weights.assign( N , N ? 1.0 / static_cast< double >( N ) : 0.0 );
 
  // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell()
  const auto sz = dss->get_scenarioSize();
@@ -116,10 +121,16 @@ int CSSCScenarioReductionSolver::compute( bool /*changedvars*/ )
 
  if( ! get_Block() ) return( kError );
 
- if( f_K <= 0 || f_K > f_N )
+ // K is set_nb_reduced(), or else that of the ScenarioReductionBlock
+ f_Kc = f_K;
+ if( f_Kc == 0 )
+  if( auto srb = dynamic_cast< ScenarioReductionBlock * >( get_Block() ) )
+   f_Kc = static_cast< int >( srb->get_nb_reduced() );
+
+ if( f_Kc <= 0 || f_Kc > f_N )
   throw( std::logic_error(
-   "CSSCScenarioReductionSolver::compute: "
-   "call set_nb_reduced(K) with 0 < K <= N before compute()" ) );
+   "CSSCScenarioReductionSolver::compute: K must be 0 < K <= N, by "
+   "set_nb_reduced( K ) or ScenarioReductionBlock::set_nb_reduced( K )" ) );
 
  if( ! f_milp_config )
   throw( std::logic_error(
@@ -128,7 +139,7 @@ int CSSCScenarioReductionSolver::compute( bool /*changedvars*/ )
 
  mod_clear();
 
- std::cout << "CSSC: reducing " << f_N << " -> " << f_K
+ std::cout << "CSSC: reducing " << f_N << " -> " << f_Kc
            << " scenarios" << std::endl;
 
  f_V_matrix = compute_generic_V_matrix();
@@ -387,18 +398,20 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
 // space but close in cost space:
 //
 //   min  (1/N) * sum_j t_j                                    (eq. 24)
-//   s.t. t_j >=  sum_{i: V[j][i]>=0} (V[j,i]-V[j,j]) x_ij      (eq. 25)
-//        t_j >= -sum_{i: V[j][i]>=0} (V[j,i]-V[j,j]) x_ij      (eq. 26)
+//   s.t. t_j >=  sum_{i: V[j][i]>=0} w_i (V[j,i]-V[j,j]) x_ij  (eq. 25)
+//        t_j >= -sum_{i: V[j][i]>=0} w_i (V[j,i]-V[j,j]) x_ij  (eq. 26)
 //        x_ij <= u_j,  x_jj = u_j    ∀i,j                      (eq. 27)
 //        sum_j x_ij = 1,  sum_j u_j = K                        (eq. 28)
 //        x_ij, u_j ∈ {0,1},  t_j >= 0 continuous               (eq. 29)
 //        x_ij = 0  for infeasible pairs (V[j][i] < 0)
+//
+// with w_i = N p_i, p_i the probabilities of the pool (1 if uniform)
 
 void CSSCScenarioReductionSolver::solve_cssc_milp(
  const std::vector< std::vector< double > > & V )
 {
  const int n = f_N;
- const int K = f_K;
+ const int K = f_Kc;
 
  std::cout << "  Step 2: MILP partitioning (N=" << n << ", K=" << K
            << ")..." << std::endl;
@@ -500,7 +513,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
 
  // Absolute-value linearization (Keutchayan et al. eq. 25-26).  For each
  // candidate representative j let
- //     S_j = sum_{i: feasible} (V[j][i] - V[j][j]) * x_ij
+ //     S_j = sum_{i: feasible} N p_i (V[j][i] - V[j][j]) * x_ij
  // be the *signed* clustering discrepancy of cluster j (the goodness of fit:
  // how well representative j's cost reproduces the aggregate cost of its
  // members, note the absolute value is taken outside the sum, so members
@@ -515,7 +528,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   pos.emplace_back( &t_vars[ j ] , 1.0 );
   for( int i = 0 ; i < n ; ++i ) {
    if( V[ j ][ i ] < 0.0 ) continue;
-   const double c = V[ j ][ i ] - V[ j ][ j ];
+   const double c = ( V[ j ][ i ] - V[ j ][ j ] ) * n * f_weights[ i ];
    if( std::abs( c ) > 1e-15 )
     pos.emplace_back( &x_vars[ i * n + j ] , -c );
    }
@@ -532,7 +545,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   neg.emplace_back( &t_vars[ j ] , 1.0 );
   for( int i = 0 ; i < n ; ++i ) {
    if( V[ j ][ i ] < 0.0 ) continue;
-   const double c = V[ j ][ i ] - V[ j ][ j ];
+   const double c = ( V[ j ][ i ] - V[ j ][ j ] ) * n * f_weights[ i ];
    if( std::abs( c ) > 1e-15 )
     neg.emplace_back( &x_vars[ i * n + j ] , c );
    }

@@ -32,63 +32,6 @@ using namespace std;
 namespace SMSpp_di_unipi_it {
 
 /*--------------------------------------------------------------------------*/
-/*------------------------- ScenarioReductionState -------------------------*/
-/*--------------------------------------------------------------------------*/
-
-ScenarioReductionState::ScenarioReductionState()
-{
- config = new ComputeConfig();
-
- config->set_par( std::string( "intLogVerb" )             , 0    );
- config->set_par( std::string( "dblMaxTime" )             , -1.0 );
- config->set_par( std::string( "intFullNumScenarios" )    , 0    );
- config->set_par( std::string( "intReducedNumScenarios" ) , 3    );
- config->set_par( std::string( "intUseWarmstart" )        , 0    );
- config->set_par( std::string( "intUseShuffle" )          , 0    );
- config->set_par( std::string( "intSaveResults" )         , 0    );
- config->set_par( std::string( "intLoadResults" )         , 0    );
- config->set_par( std::string( "intComputeVPI" )          , 0    );
- config->set_par( std::string( "intSkipFull" )            , 0    );
-
- config->set_par( std::string( "strReductionMethod" ) ,
-                  std::string( "dupacova" ) );
- config->set_par( std::string( "strInstancePath" ) , std::string( "" ) );
- config->set_par( std::string( "strScenarioFile" ) , std::string( "" ) );
- config->set_par( std::string( "strCacheDir" ) , std::string( "./cache/" ) );
- config->set_par( std::string( "strSolverConfig" ) ,
-                  std::string( "BSPar_HiGHS.txt" ) );
- }
-
-/*--------------------------------------------------------------------------*/
-/*----------------------------- CONFIG HELPERS -----------------------------*/
-/*--------------------------------------------------------------------------*/
-
-int get_int_config( ComputeConfig * config , const std::string & name )
-{
- for( const auto & p : config->int_pars )
-  if( p.first == name ) return( p.second );
- return( 0 );
- }
-
-/*--------------------------------------------------------------------------*/
-
-double get_dbl_config( ComputeConfig * config , const std::string & name )
-{
- for( const auto & p : config->dbl_pars )
-  if( p.first == name ) return( p.second );
- return( 0.0 );
- }
-
-/*--------------------------------------------------------------------------*/
-
-std::string get_str_config( ComputeConfig * config , const std::string & name )
-{
- for( const auto & p : config->str_pars )
-  if( p.first == name ) return( p.second );
- return( "" );
- }
-
-/*--------------------------------------------------------------------------*/
 /*---------------------------- internal helpers ----------------------------*/
 /*--------------------------------------------------------------------------*/
 namespace {
@@ -103,8 +46,6 @@ void print_help( const char * program_name )
       << endl;
  cout << "  -v, --verbose <level>      Set verbosity level (0=silent,"
          " 1=normal, 2=detailed)" << endl;
- cout << "  -t, --time <seconds>       Set solver time limit in seconds"
-      << endl;
  cout << "  -c, --solver-config <file> Solver config file (default:"
          " BSPar_HiGHS.txt)" << endl;
  cout << "  -h, --help                 Show this help message" << endl;
@@ -118,11 +59,13 @@ void print_help( const char * program_name )
  cout << "\nReduction Method Options:" << endl;
  cout << "  -m, --method <name>        Scenario reduction method:" << endl;
  cout << "                             baseline, dupacova (default), bestfit,"
-         " firstfit, milp, cssc" << endl;
+         " firstfit, cssc" << endl;
  cout << "  -w, --warmstart <0|1>      Use warm start for local search"
          " (0=false, 1=true)" << endl;
- cout << "  -S, --shuffle <0|1>        Enable shuffling for FirstFit"
-         " (0=false, 1=true)" << endl;
+ cout << "  -R, --reduction-config <f> BlockSolverConfig of the reduction"
+         " Solver" << endl;
+ cout << "                             (default: SRBSCfg-<method>.txt)"
+      << endl;
  cout << "\nResults Cache Options:" << endl;
  cout << "  -s, --save-results         Save solution results to cache files"
       << endl;
@@ -142,7 +85,6 @@ void print_help( const char * program_name )
 void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
                       int argc , char * argv[] )
 {
- auto * config = state.config;
  for( int i = 1 ; i < argc ; ++i ) {
   string arg = argv[ i ];
 
@@ -152,8 +94,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
    }
   else if( arg == "-i" || arg == "--instance" ) {
    if( i + 1 < argc )
-    config->set_par( std::string( "strInstancePath" ) ,
-                     std::string( argv[ ++i ] ) );
+    state.options.instance = std::string( argv[ ++i ] );
    else {
     cerr << "Missing value after " << arg << endl;
     exit( 1 );
@@ -161,8 +102,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
    }
   else if( arg == "-f" || arg == "--scenario-file" ) {
    if( i + 1 < argc )
-    config->set_par( std::string( "strScenarioFile" ) ,
-                     std::string( argv[ ++i ] ) );
+    state.options.scenario_file = std::string( argv[ ++i ] );
    else {
     cerr << "Missing value after " << arg << endl;
     exit( 1 );
@@ -176,30 +116,10 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
       cerr << "Verbose level must be 0, 1, or 2" << endl;
       exit( 1 );
       }
-     config->set_par( std::string( "intLogVerb" ) , verbose );
+     state.options.verbose = verbose;
      }
     catch( const exception & e ) {
      cerr << "Invalid verbose level: " << argv[ i ] << endl;
-     exit( 1 );
-     }
-    }
-   else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
-    }
-   }
-  else if( arg == "-t" || arg == "--time" ) {
-   if( i + 1 < argc ) {
-    try {
-     double time_limit = stod( argv[ ++i ] );
-     if( time_limit <= 0 ) {
-      cerr << "Time limit must be positive" << endl;
-      exit( 1 );
-      }
-     config->set_par( std::string( "dblMaxTime" ) , time_limit );
-     }
-    catch( const exception & e ) {
-     cerr << "Invalid time limit: " << argv[ i ] << endl;
      exit( 1 );
      }
     }
@@ -216,7 +136,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
       cerr << "Number of full scenarios must be positive" << endl;
       exit( 1 );
       }
-     config->set_par( std::string( "intFullNumScenarios" ) , full_num );
+     state.options.full_num = full_num;
      }
     catch( const exception & e ) {
      cerr << "Invalid number of full scenarios: " << argv[ i ] << endl;
@@ -236,7 +156,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
       cerr << "Number of reduced scenarios must be positive" << endl;
       exit( 1 );
       }
-     config->set_par( std::string( "intReducedNumScenarios" ) , reduced_num );
+     state.options.reduced_num = reduced_num;
      }
     catch( const exception & e ) {
      cerr << "Invalid number of reduced scenarios: " << argv[ i ] << endl;
@@ -252,14 +172,13 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
    if( i + 1 < argc ) {
     string method = argv[ ++i ];
     if( method != "baseline" && method != "dupacova" && method != "bestfit" &&
-        method != "firstfit" && method != "milp"     && method != "cssc" ) {
+        method != "firstfit" && method != "cssc" ) {
      cerr << "Unknown reduction method: " << method << endl;
      cerr << "Valid methods: baseline, dupacova, bestfit, firstfit,"
-             " milp, cssc" << endl;
+             " cssc" << endl;
      exit( 1 );
          }
-    config->set_par( std::string( "strReductionMethod" ) ,
-                     std::move( method ) );
+    state.options.method = std::move( method );
     }
    else {
     cerr << "Missing value after " << arg << endl;
@@ -269,8 +188,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
   else if( arg == "-w" || arg == "--warmstart" ) {
    if( i + 1 < argc ) {
     string val = argv[ ++i ];
-    config->set_par( std::string( "intUseWarmstart" ) ,
-                     ( val == "1" || val == "true" ) ? 1 : 0 );
+    state.options.warmstart = ( val == "1" || val == "true" ) ? 1 : 0;
     }
    else {
     cerr << "Missing value after " << arg << endl;
@@ -279,19 +197,15 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
    }
   else if( arg == "-c" || arg == "--solver-config" ) {
    if( i + 1 < argc )
-    config->set_par( std::string( "strSolverConfig" ) ,
-                     std::string( argv[ ++i ] ) );
+    state.options.solver_config = std::string( argv[ ++i ] );
    else {
     cerr << "Missing value after " << arg << endl;
     exit( 1 );
     }
    }
-  else if( arg == "-S" || arg == "--shuffle" ) {
-   if( i + 1 < argc ) {
-    string val = argv[ ++i ];
-    config->set_par( std::string( "intUseShuffle" ) ,
-                     ( val == "1" || val == "true" ) ? 1 : 0 );
-    }
+  else if( arg == "-R" || arg == "--reduction-config" ) {
+   if( i + 1 < argc )
+    state.options.reduction_config = std::string( argv[ ++i ] );
    else {
     cerr << "Missing value after " << arg << endl;
     exit( 1 );
@@ -301,7 +215,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
    if( i + 1 < argc ) {
     string cache_dir = argv[ ++i ];
     if( ! cache_dir.empty() && cache_dir.back() != '/' ) cache_dir += '/';
-    config->set_par( std::string( "strCacheDir" ) , std::move( cache_dir ) );
+    state.options.cache_dir = std::move( cache_dir );
     }
    else {
     cerr << "Missing value after " << arg << endl;
@@ -309,16 +223,16 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
     }
    }
   else if( arg == "-s" || arg == "--save-results" )
-   config->set_par( std::string( "intSaveResults" ) , 1 );
+   state.options.save_results = 1;
   else if( arg == "-L" || arg == "--load-results" )
-   config->set_par( std::string( "intLoadResults" ) , 1 );
+   state.options.load_results = 1;
   else if( arg == "--skip-full" )
-   config->set_par( std::string( "intSkipFull" ) , 1 );
+   state.options.skip_full = 1;
   else if( arg == "-p" || arg == "--vpi" )
-   config->set_par( std::string( "intComputeVPI" ) , 1 );
+   state.options.compute_vpi = 1;
   }
 
- if( get_str_config( config , "strInstancePath" ).empty() ) {
+ if( state.options.instance.empty() ) {
   cerr << "Error: Instance path is required (-i or --instance)" << endl;
   print_help( argv[ 0 ] );
   exit( 1 );
@@ -329,38 +243,34 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
 
 void print_configuration( ScenarioReductionState & state )
 {
- auto * config = state.config;
- if( get_int_config( config , "intLogVerb" ) >= 1 ) {
+ if( state.options.verbose >= 1 ) {
   cout << "\nTest Configuration" << endl;
   cout << "  Instance.........: "
-       << get_str_config( config , "strInstancePath" ) << endl;
-  if( ! get_str_config( config , "strScenarioFile" ).empty() )
+       << state.options.instance << endl;
+  if( ! state.options.scenario_file.empty() )
    cout << "  Scenario file...: "
-        << get_str_config( config , "strScenarioFile" ) << endl;
-  if( get_int_config( config , "intFullNumScenarios" ) > 0 )
+        << state.options.scenario_file << endl;
+  if( state.options.full_num > 0 )
    cout << "  Full scenarios..: "
-        << get_int_config( config , "intFullNumScenarios" ) << endl;
+        << state.options.full_num << endl;
   cout << "  Reduced scenarios: "
-       << get_int_config( config , "intReducedNumScenarios" ) << endl;
+       << state.options.reduced_num << endl;
   cout << "  Reduction method.: "
-       << get_str_config( config , "strReductionMethod" ) << endl;
+       << state.options.method << endl;
   cout << "  Verbose level....: "
-       << get_int_config( config , "intLogVerb" ) << endl;
-  if( get_dbl_config( config , "dblMaxTime" ) > 0 )
-   cout << "  Time limit......: "
-        << get_dbl_config( config , "dblMaxTime" ) << " seconds" << endl;
-  if( get_int_config( config , "intSaveResults" ) ||
-      get_int_config( config , "intLoadResults" ) ) {
+       << state.options.verbose << endl;
+  if( state.options.save_results ||
+      state.options.load_results ) {
    cout << "  Cache directory.: "
-        << get_str_config( config , "strCacheDir" ) << endl;
-   if( get_int_config( config , "intSaveResults" ) )
+        << state.options.cache_dir << endl;
+   if( state.options.save_results )
     cout << "  Saving results.: enabled" << endl;
-   if( get_int_config( config , "intLoadResults" ) )
+   if( state.options.load_results )
     cout << "  Loading results from cache: enabled" << endl;
    }
-  if( get_int_config( config , "intComputeVPI" ) )
+  if( state.options.compute_vpi )
    cout << "  Compute VPI....: enabled" << endl;
-  if( get_int_config( config , "intSkipFull" ) )
+  if( state.options.skip_full )
    cout << "  Skip full solve: enabled" << endl;
   cout << "=== Scenario Reduction Test  ===" << endl;
   }
@@ -396,13 +306,13 @@ std::string extract_instance_name( ScenarioReductionState & state ,
   filesystem::path parent = p.parent_path();
   if( parent.filename().string().find( "-" ) != string::npos ) {
    string result = "Yang" + filename;
-   if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Extracted instance name from Yang path: " << result
          << " (from: " << instance_path << ")" << endl;
    return( result );
    }
   }
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Extracted instance name: " << filename
        << " (from: " << instance_path << ")" << endl;
  return( filename );
@@ -413,20 +323,19 @@ std::string extract_instance_name( ScenarioReductionState & state ,
 string generate_cache_filename( ScenarioReductionState & state ,
                                 bool is_full , bool is_anticipative )
 {
- auto * config = state.config;
  string inst   = extract_instance_name(
-  state , get_str_config( config , "strInstancePath" ) );
- int    n      = get_int_config( config , "intFullNumScenarios" );
- int    m      = get_int_config( config , "intReducedNumScenarios" );
- string method = get_str_config( config , "strReductionMethod" );
+  state , state.options.instance );
+ int    n      = state.options.full_num;
+ int    m      = state.options.reduced_num;
+ string method = state.options.method;
  stringstream ss;
- ss << get_str_config( config , "strCacheDir" ) << inst;
+ ss << state.options.cache_dir << inst;
  if( is_full )  ss << "_" << n;
  else           ss << "_" << n << "_" << m << "_" << method;
  if( is_anticipative ) ss << "_anticipative";
  ss << ".nc4";
  string result = ss.str();
- if( get_int_config( config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Generated cache filename: " << result
        << " (full=" << is_full << ", anticipative=" << is_anticipative
        << ")" << endl;
@@ -437,17 +346,16 @@ string generate_cache_filename( ScenarioReductionState & state ,
 
 string generate_reduction_cache_filename( ScenarioReductionState & state )
 {
- auto * config = state.config;
  string inst   = extract_instance_name(
-  state , get_str_config( config , "strInstancePath" ) );
- int    n      = get_int_config( config , "intFullNumScenarios" );
- int    m      = get_int_config( config , "intReducedNumScenarios" );
- string method = get_str_config( config , "strReductionMethod" );
+  state , state.options.instance );
+ int    n      = state.options.full_num;
+ int    m      = state.options.reduced_num;
+ string method = state.options.method;
  stringstream ss;
- ss << get_str_config( config , "strCacheDir" ) << inst
+ ss << state.options.cache_dir << inst
     << "_" << n << "_" << m << "_" << method << "_reduction.nc4";
  string result = ss.str();
- if( get_int_config( config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Generated reduction cache filename: " << result << endl;
  return( result );
  }
@@ -458,7 +366,7 @@ void save_solution_cache( ScenarioReductionState & state ,
                          const string & filename ,
                          const SolutionResult & result )
 {
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "    Saving solution result to cache: " << filename << endl;
  try {
   filesystem::path fp( filename );
@@ -475,7 +383,7 @@ void save_solution_cache( ScenarioReductionState & state ,
        .putVar( result.scenario_objectives.data() );
    }
   file.close();
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "      Saved solution with objective=" << result.objective
         << ", time=" << result.time_ms << "ms" << endl;
   }
@@ -489,7 +397,7 @@ void save_solution_cache( ScenarioReductionState & state ,
 SolutionResult load_solution_cache( ScenarioReductionState & state ,
                                    const string & filename )
 {
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "    Loading solution result from cache: " << filename << endl;
  if( ! filesystem::exists( filename ) )
   throw( runtime_error(
@@ -511,7 +419,7 @@ SolutionResult load_solution_cache( ScenarioReductionState & state ,
   }
  catch( ... ) {}
  file.close();
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "      Loaded solution with objective=" << result.objective
        << ", time=" << result.time_ms << "ms" << endl;
  return( result );
@@ -521,34 +429,34 @@ SolutionResult load_solution_cache( ScenarioReductionState & state ,
 
 void save_solutions_cache( ScenarioReductionState & state )
 {
- if( ! get_int_config( state.config , "intSaveResults" ) ) return;
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( ! state.options.save_results ) return;
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Saving cache files..." << endl;
  if( state.full_result.solved ) {
   string f = generate_cache_filename( state , true , false );
   save_solution_cache( state , f , state.full_result );
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Saved full extensive: " << f << endl;
   }
  if( state.reduced_result.solved ) {
   string f = generate_cache_filename( state , false , false );
   save_solution_cache( state , f , state.reduced_result );
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Saved reduced extensive: " << f << endl;
   }
  if( state.anticipative_full.solved ) {
   string f = generate_cache_filename( state , true , true );
   save_solution_cache( state , f , state.anticipative_full );
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Saved anticipative full: " << f << endl;
   }
  if( state.anticipative_reduced.solved ) {
   string f = generate_cache_filename( state , false , true );
   save_solution_cache( state , f , state.anticipative_reduced );
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Saved anticipative reduced: " << f << endl;
   }
- if( get_int_config( state.config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "  Saved results to cache" << endl;
  }
 
@@ -558,7 +466,7 @@ void save_reduction_solution( ScenarioReductionState & state ,
                              const string & filename ,
                              const ScenarioReductionMetrics & metrics )
 {
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Saving reduction solution to cache: " << filename << endl;
  try {
   filesystem::path fp( filename );
@@ -581,7 +489,7 @@ void save_reduction_solution( ScenarioReductionState & state ,
         .putVar( metrics.probabilities.data() );
    }
   file.close();
-  if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Saved reduction solution: "
         << metrics.selected_indices.size() << " scenarios selected, "
         << "Wasserstein distance=" << metrics.wasserstein_distance
@@ -598,7 +506,7 @@ void save_reduction_solution( ScenarioReductionState & state ,
 ScenarioReductionMetrics load_reduction_solution(
  ScenarioReductionState & state , const string & filename )
 {
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Loading reduction solution from cache: " << filename
        << endl;
  if( ! filesystem::exists( filename ) )
@@ -628,7 +536,7 @@ ScenarioReductionMetrics load_reduction_solution(
   }
  catch( ... ) {}
  file.close();
- if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+ if( state.options.verbose >= 2 )
   cout << "[DEBUG] Loaded reduction solution: "
        << metrics.selected_indices.size() << " scenarios, "
        << "Wasserstein distance=" << metrics.wasserstein_distance
@@ -664,7 +572,7 @@ pair< double , bool > solve_block( ScenarioReductionState & state ,
 {
  try {
   auto cfg = Configuration::deserialize(
-   get_str_config( state.config , "strSolverConfig" ) );
+   state.options.solver_config );
   auto * bsc = dynamic_cast< BlockSolverConfig * >( cfg );
   if( ! bsc ) {
    delete cfg;
@@ -673,9 +581,6 @@ pair< double , bool > solve_block( ScenarioReductionState & state ,
   bsc->apply( block );
   if( ! block->get_registered_solvers().empty() ) {
    auto solver = block->get_registered_solvers().front();
-   if( get_dbl_config( state.config , "dblMaxTime" ) > 0 )
-    solver->set_par( Solver::dblMaxTime ,
-                     get_dbl_config( state.config , "dblMaxTime" ) );
    int result = solver->compute( false );
    if( result == Solver::kOK ) {
     double obj = solver->get_ub();
@@ -698,7 +603,7 @@ SolutionResult compute_extensive_form( ScenarioReductionState & state ,
  try {
   auto * bsc = dynamic_cast< BlockSolverConfig * >(
    Configuration::deserialize(
-    get_str_config( state.config , "strSolverConfig" ) ) );
+    state.options.solver_config ) );
   if( ! bsc )
    throw( runtime_error(
     "compute_extensive_form: failed to load solver configuration" ) );
@@ -706,9 +611,6 @@ SolutionResult compute_extensive_form( ScenarioReductionState & state ,
 
   if( ! tss_block->get_registered_solvers().empty() ) {
    auto solver = tss_block->get_registered_solvers().front();
-   if( get_dbl_config( state.config , "dblMaxTime" ) > 0 )
-    solver->set_par( Solver::dblMaxTime ,
-                     get_dbl_config( state.config , "dblMaxTime" ) );
 
    auto solve_start = chrono::high_resolution_clock::now();
    int  solve_result = solver->compute( false );
@@ -719,12 +621,12 @@ SolutionResult compute_extensive_form( ScenarioReductionState & state ,
    if( solve_result == Solver::kOK ) {
     result.objective = solver->get_ub();
     result.solved    = true;
-    if( get_int_config( state.config , "intLogVerb" ) >= 2 )
+    if( state.options.verbose >= 2 )
      cout << "    Objective (expected): " << fixed << setprecision( 2 )
           << result.objective << "\n    Time: " << result.time_ms
           << " us" << endl;
     }
-   else if( get_int_config( state.config , "intLogVerb" ) >= 1 ) {
+   else if( state.options.verbose >= 1 ) {
     cout << "    Failed to solve (status: " << solve_result;
     if( solve_result == Solver::kInfeasible )
      cout << " - Problem is infeasible";
@@ -744,7 +646,7 @@ SolutionResult compute_extensive_form( ScenarioReductionState & state ,
   delete bsc;
   }
  catch( const exception & e ) {
-  if( get_int_config( state.config , "intLogVerb" ) >= 1 )
+  if( state.options.verbose >= 1 )
    cout << "    Error: " << e.what() << endl;
   }
  return( result );
@@ -788,35 +690,34 @@ SolutionResult solve_anticipative_solution( ScenarioReductionState & state )
 
 void load( ScenarioReductionState & state , ProblemHooks & hooks )
 {
- auto * config = state.config;
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "\nLoading base instance" << endl;
 
  hooks.load_problem_instance(
-  state , get_str_config( config , "strInstancePath" ) );
+  state , state.options.instance );
 
  if( ! state.base_block )
   throw( runtime_error(
    "load: failed to load base block from " +
-   get_str_config( config , "strInstancePath" ) ) );
+   state.options.instance ) );
  if( ! state.stochastic_block )
   throw( runtime_error(
    "load: failed to create stochastic block for " +
-   get_str_config( config , "strInstancePath" ) ) );
+   state.options.instance ) );
 
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "\nLoading scenarios" << endl;
 
  string scenario_file;
- if( ! get_str_config( config , "strScenarioFile" ).empty() ) {
-  scenario_file = get_str_config( config , "strScenarioFile" );
-  if( get_int_config( config , "intLogVerb" ) >= 2 )
+ if( ! state.options.scenario_file.empty() ) {
+  scenario_file = state.options.scenario_file;
+  if( state.options.verbose >= 2 )
    cout << "  Using user-specified scenario file: " << scenario_file << endl;
   }
  else {
   scenario_file = get_scenario_file(
-   hooks , get_str_config( config , "strInstancePath" ) );
-  if( get_int_config( config , "intLogVerb" ) >= 2 )
+   hooks , state.options.instance );
+  if( state.options.verbose >= 2 )
    cout << "  Using scenario file: " << scenario_file << endl;
   }
 
@@ -829,29 +730,27 @@ void load( ScenarioReductionState & state , ProblemHooks & hooks )
   size_t total = state.scenario_set->get_nbScenarios();
   state.dimension_scenario = state.scenario_set->get_scenarioSize();
 
-  if( get_int_config( config , "intFullNumScenarios" ) > 0 ) {
+  if( state.options.full_num > 0 ) {
    if( static_cast< size_t >(
-        get_int_config( config , "intFullNumScenarios" ) ) <= total ) {
+        state.options.full_num ) <= total ) {
     state.scenario_set->init_representative_pool(
-     get_int_config( config , "intFullNumScenarios" ) );
+     state.options.full_num );
     }
    else {
-    if( get_int_config( config , "intLogVerb" ) >= 1 )
+    if( state.options.verbose >= 1 )
      cout << "  Warning: Requested "
-          << get_int_config( config , "intFullNumScenarios" )
+          << state.options.full_num
           << " scenarios but file only contains " << total
           << "; using all" << endl;
-    config->set_par( std::string( "intFullNumScenarios" ) ,
-                     static_cast< int >( total ) );
+    state.options.full_num = static_cast< int >( total );
     state.scenario_set->init_representative_pool(
-     get_int_config( config , "intFullNumScenarios" ) );
+     state.options.full_num );
     }
    }
   else {
-   config->set_par( std::string( "intFullNumScenarios" ) ,
-                    static_cast< int >( total ) );
+   state.options.full_num = static_cast< int >( total );
    state.scenario_set->init_representative_pool(
-    get_int_config( config , "intFullNumScenarios" ) );
+    state.options.full_num );
    }
 
   }
@@ -873,18 +772,18 @@ void load( ScenarioReductionState & state , ProblemHooks & hooks )
    "Error: " + e.what() ) );
   }
 
- if( get_int_config( config , "intLogVerb" ) >= 1 ) {
+ if( state.options.verbose >= 1 ) {
   cout << "  Loaded instance" << endl;
   cout << "    Scenario dimension: " << state.dimension_scenario << endl;
   }
 
- if( get_int_config( config , "intReducedNumScenarios" ) >
-     get_int_config( config , "intFullNumScenarios" ) )
+ if( state.options.reduced_num >
+     state.options.full_num )
   throw( runtime_error(
    "Error: Number of reduced scenarios (" +
-   to_string( get_int_config( config , "intReducedNumScenarios" ) ) +
+   to_string( state.options.reduced_num ) +
    ") cannot exceed total scenarios (" +
-   to_string( get_int_config( config , "intFullNumScenarios" ) ) + ")" ) );
+   to_string( state.options.full_num ) + ")" ) );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -892,26 +791,25 @@ void load( ScenarioReductionState & state , ProblemHooks & hooks )
 void solve_scenario_reduction( ScenarioReductionState & state ,
                                ProblemHooks & hooks )
 {
- auto * config = state.config;
- const int    K      = get_int_config( config , "intReducedNumScenarios" );
- const string method = get_str_config( config , "strReductionMethod" );
+ const int    K      = state.options.reduced_num;
+ const string method = state.options.method;
 
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "\nPerforming scenario reduction:\n"
        << "  Reducing from " <<
-       get_int_config( config , "intFullNumScenarios" )
+       state.options.full_num
        << " to " << K << " scenarios using " << method << " method..." << endl;
 
  // ---- Try to load cached reduction solution ---------------------------
- if( get_int_config( config , "intLoadResults" ) ) {
+ if( state.options.load_results ) {
   try {
    string cache = generate_reduction_cache_filename( state );
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Attempting to load reduction solution from cache: "
          << cache << endl;
    state.reduction_metrics = load_reduction_solution( state , cache );
    if( ! state.reduction_metrics.selected_indices.empty() ) {
-    if( get_int_config( config , "intLogVerb" ) >= 1 ) {
+    if( state.options.verbose >= 1 ) {
      cout << "  Loaded reduction solution metadata from cache" << endl;
      cout << "  Selected " << state.reduction_metrics.selected_indices.size()
           << " scenarios" << endl;
@@ -923,9 +821,9 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
     }
    }
   catch( const exception & e ) {
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Could not load reduction solution: " << e.what() << endl;
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Computing scenario reduction..." << endl;
    }
   }
@@ -938,8 +836,7 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
  // ---- Attach solver and run ---------------------------------------------
  if( method == "cssc" ) {
   auto * bsc = dynamic_cast< BlockSolverConfig * >(
-   Configuration::deserialize( get_str_config( config ,
-                                               "strSolverConfig" ) ) );
+   Configuration::deserialize( state.options.solver_config ) );
   if( ! bsc )
    throw( runtime_error(
     "solve_scenario_reduction: failed to load solver config for CSSC" ) );
@@ -952,22 +849,30 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
   hooks.run_cssc( state , srb.get() , bsc , K );
   }
  else {
-  // Generic distribution-driven heuristics: reads the DiscreteScenarioSet
-  // directly from the ScenarioReductionBlock (no synthetic CapacitatedFacility
-  // LocationBlock needed), works identically for CFL, UC, or any problem.
-  auto solver = std::make_unique< ScenarioReductionSolver >();
-  solver->set_nb_reduced( K );
-
-  int algo = 1;  // dupacova default
-  if(      method == "baseline" ) algo = 0;
-  else if( method == "dupacova" ) algo = 1;
-  else if( method == "bestfit"  ) algo = 2;
-  else if( method == "firstfit" ) algo = 3;
-  solver->set_algorithm( algo );
-
-  solver->set_Block( srb.get() );
-  solver->compute();
+  // the distribution-driven heuristics, read from the DiscreteScenarioSet:
+  // the Solver and its parameters (the method among them) come from the
+  // BlockSolverConfig of -R, K from the ScenarioReductionBlock
+  const string file = state.options.reduction_config.empty() ?
+                      "SRBSCfg-" + method + ".txt" :
+                      state.options.reduction_config;
+  std::unique_ptr< Configuration > cfg( Configuration::deserialize( file ) );
+  auto * bsc = dynamic_cast< BlockSolverConfig * >( cfg.get() );
+  if( ! bsc )
+   throw( runtime_error( "solve_scenario_reduction: " + file +
+                         " is not a BlockSolverConfig" ) );
+  srb->set_nb_reduced( K );
+  bsc->apply( srb.get() );
+  if( srb->get_registered_solvers().empty() )
+   throw( runtime_error( "solve_scenario_reduction: " + file +
+                         " registers no Solver" ) );
+  auto solver = srb->get_registered_solvers().front();
+  const int status = solver->compute();
+  if( status != Solver::kOK )
+   throw( runtime_error( "solve_scenario_reduction: the reduction Solver "
+                         "returned " + std::to_string( status ) ) );
   solver->get_var_solution();
+  bsc->clear();
+  bsc->apply( srb.get() );
   }
 
  auto reduction_end = chrono::high_resolution_clock::now();
@@ -1049,23 +954,23 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
  state.scenario_set->init_representative_pool(
   static_cast< DiscreteScenarioSet::ScenarioIndex >( Ks ) );
 
- if( get_int_config( config , "intLogVerb" ) >= 1 ) {
+ if( state.options.verbose >= 1 ) {
   cout << "  Scenario reduction completed in "
        << state.reduction_metrics.reduction_time_ms << " us" << endl;
   cout << "  Selected " << Ks << " scenarios" << endl;
   }
 
  // Save to cache
- if( get_int_config( config , "intSaveResults" ) ) {
+ if( state.options.save_results ) {
   try {
    save_reduction_solution( state ,
                             generate_reduction_cache_filename( state ) ,
                              state.reduction_metrics );
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Saved reduction solution to cache" << endl;
    }
   catch( const exception & e ) {
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Failed to save reduction solution: " << e.what() << endl;
    }
   }
@@ -1076,37 +981,36 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
 void solve_stochastic_problem( ScenarioReductionState & state ,
                                ProblemHooks & hooks )
 {
- auto * config = state.config;
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "\nSolving stochastic problem" << endl;
 
  size_t current_scenarios = state.scenario_set->get_poolSize();
  bool   is_full = ( current_scenarios ==
-  static_cast< size_t >( get_int_config( config , "intFullNumScenarios" ) ) );
+  static_cast< size_t >( state.options.full_num ) );
 
  // ---- Try to load cached results --------------------------------------
- if( get_int_config( config , "intLoadResults" ) ) {
+ if( state.options.load_results ) {
   try {
    string cache_file = generate_cache_filename( state , is_full , false );
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Attempting to load cache: " << cache_file << endl;
    if( is_full )
     state.full_result    = load_solution_cache( state , cache_file );
    else
     state.reduced_result = load_solution_cache( state , cache_file );
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Loaded pre-computed results from cache: " << cache_file << endl;
    return;
    }
   catch( const exception & e ) {
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Cache load failed: " << e.what() << endl;
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Could not load cached results, computing..." << endl;
    }
   }
 
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "  Solving stochastic problem with " << current_scenarios
        << " scenarios:" << endl;
 
@@ -1124,52 +1028,51 @@ void solve_stochastic_problem( ScenarioReductionState & state ,
 
 void solve_anticipative( ScenarioReductionState & state )
 {
- auto * config = state.config;
- if( ! get_int_config( config , "intComputeVPI" ) ) return;
+ if( ! state.options.compute_vpi ) return;
 
- if( get_int_config( config , "intLogVerb" ) >= 1 )
+ if( state.options.verbose >= 1 )
   cout << "\nComputing anticipative solutions:" << endl;
 
- if( get_int_config( config , "intLoadResults" ) ) {
+ if( state.options.load_results ) {
   bool loaded_full = false , loaded_reduced = false;
-  if( get_int_config( config , "intLogVerb" ) >= 2 )
+  if( state.options.verbose >= 2 )
    cout << "[DEBUG] Checking for cached anticipative solutions..." << endl;
 
   try {
    string f = generate_cache_filename( state , true , true );
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Trying to load: " << f << endl;
    state.anticipative_full = load_solution_cache( state , f );
    loaded_full = true;
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Successfully loaded anticipative full from cache" << endl;
    }
   catch( const exception & e ) {
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Anticipative full not in cache: " << e.what() << endl;
    }
 
   try {
    string f = generate_cache_filename( state , false , true );
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Trying to load: " << f << endl;
    state.anticipative_reduced = load_solution_cache( state , f );
    loaded_reduced = true;
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Successfully loaded anticipative reduced from cache"
          << endl;
    }
   catch( const exception & e ) {
-   if( get_int_config( config , "intLogVerb" ) >= 2 )
+   if( state.options.verbose >= 2 )
     cout << "[DEBUG] Anticipative reduced not in cache: " << e.what() << endl;
    }
 
   if( ( loaded_full || loaded_reduced )
-      && get_int_config( config , "intLogVerb" ) >= 1 )
+      && state.options.verbose >= 1 )
    cout << "  Loaded pre-computed anticipative solutions from cache "
         << "(full: " << ( loaded_full ? "yes" : "no" )
         << ", reduced: " << ( loaded_reduced ? "yes" : "no" ) << ")" << endl;
-  else if( get_int_config( config , "intLogVerb" ) >= 1 )
+  else if( state.options.verbose >= 1 )
    cout << "  Could not load cached anticipative solutions, computing..."
         << endl;
   }
@@ -1179,16 +1082,16 @@ void solve_anticipative( ScenarioReductionState & state )
 
  size_t current_pool_size = state.scenario_set->get_poolSize();
  bool is_full_pool    = ( current_pool_size ==
-  static_cast< size_t >( get_int_config( config , "intFullNumScenarios" ) ) );
+  static_cast< size_t >( state.options.full_num ) );
  bool is_reduced_pool = ( current_pool_size ==
   static_cast< size_t >(
-   get_int_config( config , "intReducedNumScenarios" ) ) );
+   state.options.reduced_num ) );
 
  state.scenario_set->reset_pool();
 
  if( is_full_pool ) {
   if( ! state.anticipative_full.solved ) {
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Computing anticipative solution for full scenario set ("
          << current_pool_size << " scenarios)..." << endl;
    state.anticipative_full = solve_anticipative_solution( state );
@@ -1196,24 +1099,24 @@ void solve_anticipative( ScenarioReductionState & state )
   }
  else if( is_reduced_pool ) {
   if( ! state.anticipative_reduced.solved ) {
-   if( get_int_config( config , "intLogVerb" ) >= 1 )
+   if( state.options.verbose >= 1 )
     cout << "  Computing anticipative solution for reduced scenario set ("
          << current_pool_size << " scenarios)..." << endl;
    state.anticipative_reduced = solve_anticipative_solution( state );
    }
   }
  else {
-  if( get_int_config( config , "intLogVerb" ) >= 1 )
+  if( state.options.verbose >= 1 )
    cout << "  Warning: Current pool size (" << current_pool_size
         << ") doesn't match full ("
-        << get_int_config( config , "intFullNumScenarios" )
+        << state.options.full_num
         << ") or reduced ("
-        << get_int_config( config , "intReducedNumScenarios" )
+        << state.options.reduced_num
         << ") - skipping anticipative computation" << endl;
   return;
   }
 
- if( get_int_config( config , "intLogVerb" ) >= 1 ) {
+ if( state.options.verbose >= 1 ) {
   if( is_full_pool && state.anticipative_full.solved )
    cout << "  Full anticipative objective: " << fixed << setprecision( 2 )
         << state.anticipative_full.objective << endl;
@@ -1227,21 +1130,20 @@ void solve_anticipative( ScenarioReductionState & state )
 
 void print_results( ScenarioReductionState & state )
 {
- auto * config = state.config;
- if( get_int_config( config , "intLogVerb" ) < 1 ) return;
+ if( state.options.verbose < 1 ) return;
 
  cout << "\n========== RESULTS ==========" << endl;
  cout << "Instance..........: "
-      << get_str_config( config , "strInstancePath" ) << endl;
+      << state.options.instance << endl;
  cout << "Scenario dimension: " << state.dimension_scenario << endl;
 
  cout << "\nScenarios" << endl;
  cout << "  Full............: "
-      << get_int_config( config , "intFullNumScenarios" ) << endl;
+      << state.options.full_num << endl;
  cout << "  Reduced.........: "
-      << get_int_config( config , "intReducedNumScenarios" ) << endl;
+      << state.options.reduced_num << endl;
  cout << "  Reduction method: "
-      << get_str_config( config , "strReductionMethod" ) << endl;
+      << state.options.method << endl;
 
  cout << "\nTiming" << endl;
  cout << "  Reduction time.: "
@@ -1275,7 +1177,7 @@ void print_results( ScenarioReductionState & state )
   cout << "  Gap (absolute): n/a (full not solved - omit --skip-full to "
           "compute the gap)" << endl;
 
- if( get_int_config( config , "intComputeVPI" ) &&
+ if( state.options.compute_vpi &&
      ( state.anticipative_full.solved ||
        state.anticipative_reduced.solved ) ) {
   cout << "\nValue of Perfect Information" << endl;
@@ -1305,7 +1207,7 @@ void print_results( ScenarioReductionState & state )
    }
       }
 
- if( get_int_config( config , "intLogVerb" ) >= 2 ) {
+ if( state.options.verbose >= 2 ) {
   cout << "\nSelected scenarios and weights:" << endl;
   auto pool_weights = state.scenario_set->get_pool_weights();
   cout << "  Indices: ";
@@ -1338,7 +1240,7 @@ int run_scenario_reduction_test( int argc , char * argv[] ,
 
   load( state , hooks );
 
-  if( ! get_int_config( state.config , "intSkipFull" ) )
+  if( ! state.options.skip_full )
    solve_stochastic_problem( state , hooks );
 
   solve_anticipative( state );

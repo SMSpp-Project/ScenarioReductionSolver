@@ -25,7 +25,15 @@
  *   of highest weight and the aggregated weight of a representative is the
  *   sum of those of the scenarios assigned to it;
  *
- * - the invalid K (0 and N + 1), which compute() refuses.
+ * - the invalid K (0 and N + 1), which compute() refuses;
+ *
+ * - DiscreteScenarioSet::init_representative_pool() with the Solver of the
+ *   BlockSolverConfig of SRBSCfg-dupacova.txt, i.e., of a file, which reads
+ *   K from the ScenarioReductionBlock: the representatives and their
+ *   aggregated weights are those of the Solver, a second call with the same
+ *   K gives them back, one with another K reduces the whole set again, and
+ *   INFScenario gives back the whole set with its weights; with
+ *   SRBSCfg-baseline.txt the method is that of intAlgorithm in the file.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -37,6 +45,7 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include "BlockSolverConfig.h"
 #include "DiscreteScenarioSet.h"
 #include "ScenarioReductionBlock.h"
 #include "ScenarioReductionSolver.h"
@@ -298,6 +307,87 @@ static void test_invalid_K( void )
  }
 
 /*--------------------------------------------------------------------------*/
+// the pool chosen by init_representative_pool() with the Solver of a
+// BlockSolverConfig read from a file: the instance of the non-uniform
+// weights, whose optimal representatives are 0 and 11
+
+static std::set< Index > pool_of( DiscreteScenarioSet * dss )
+{
+ const auto p = dss->get_selected_scenarios();
+ return( std::set< Index >( p.begin() , p.end() ) );
+ }
+
+static void test_representative_pool( void )
+{
+ std::cout << "representative pool" << std::endl;
+ const Scenarios sc = { { 10 } , { 0 } , { 11 } , { 1 } , { 12 } , { -1 } };
+ const std::vector< double > w = { 0.05 , 0.5 , 0.1 , 0.15 , 0.05 , 0.15 };
+
+ auto dss = make_dss( sc , w );
+ auto * bsc = dynamic_cast< BlockSolverConfig * >(
+                     Configuration::deserialize( "SRBSCfg-dupacova.txt" ) );
+ check( bsc , "SRBSCfg-dupacova.txt is a BlockSolverConfig" );
+ if( ! bsc )
+  return;
+ dss->set_solver_config( bsc );
+
+ for( int round : { 1 , 2 } ) {
+  const auto tag = std::string( round == 1 ? "first" : "second" ) +
+                   " call with K = 2";
+  dss->init_representative_pool( 2 );
+  check( pool_of( dss.get() ) == std::set< Index >{ 1 , 2 } ,
+         tag + ": the representatives of the Solver" );
+  const auto pw = dss->get_pool_weights();
+  const auto sel = dss->get_selected_scenarios();
+  bool mass = ( pw.size() == 2 ) && ( sel.size() == 2 );
+  for( std::size_t k = 0 ; mass && k < 2 ; ++k )
+   mass = std::abs( pw[ k ] - ( sel[ k ] == 1 ? 0.8 : 0.2 ) ) <= 1e-9;
+  check( mass , tag + ": the weights are the masses of the clusters" );
+  }
+
+ // another K: the whole set is reduced again, not the 2 of before
+ dss->init_representative_pool( 3 );
+ check( dss->get_selected_scenarios().size() == 3 ,
+        "K = 3 after K = 2: 3 representatives" );
+
+ // no restriction: the whole set, with its own weights
+ dss->init_representative_pool();
+ const auto sel = dss->get_selected_scenarios();
+ const auto pw = dss->get_pool_weights();
+ bool whole = ( sel.size() == sc.size() ) && ( pw.size() == sc.size() );
+ for( std::size_t i = 0 ; whole && i < sc.size() ; ++i )
+  whole = ( sel[ i ] == i ) && ( std::abs( pw[ i ] - w[ i ] ) <= 1e-9 );
+ check( whole , "INFScenario: the whole set with its weights" );
+
+ // the method of the file: the baseline, the two heaviest scenarios
+ auto * base = dynamic_cast< BlockSolverConfig * >(
+                     Configuration::deserialize( "SRBSCfg-baseline.txt" ) );
+ check( base , "SRBSCfg-baseline.txt is a BlockSolverConfig" );
+ if( ! base )
+  return;
+ dss->set_solver_config( base );
+ dss->init_representative_pool( 2 );
+ const auto bp = pool_of( dss.get() );
+ check( bp.count( 1 ) && ( bp.count( 3 ) || bp.count( 5 ) ) ,
+        "intAlgorithm 0 of the file: the two heaviest scenarios" );
+ }
+
+/*--------------------------------------------------------------------------*/
+// intAlgorithm out of [ 0 , 3 ] is refused
+
+static void test_parameters( void )
+{
+ std::cout << "parameters" << std::endl;
+ ScenarioReductionSolver srs;
+ check( srs.get_int_par( srs.int_par_str2idx( "intAlgorithm" ) ) == 1 ,
+        "intAlgorithm is Dupacova by default" );
+ bool thrown = false;
+ try { srs.set_par( ScenarioReductionSolver::intAlgorithm , 4 ); }
+ catch( const std::invalid_argument & ) { thrown = true; }
+ check( thrown , "intAlgorithm = 4 is refused" );
+ }
+
+/*--------------------------------------------------------------------------*/
 
 int main( void )
 {
@@ -306,7 +396,9 @@ int main( void )
   { test_K_equals_1 , "K = 1" } ,
   { test_identical_scenarios , "identical scenarios" } ,
   { test_nonuniform_weights , "non-uniform weights" } ,
-  { test_invalid_K , "invalid K" } };
+  { test_invalid_K , "invalid K" } ,
+  { test_representative_pool , "representative pool" } ,
+  { test_parameters , "parameters" } };
 
  for( const auto & [ t , name ] : tests )
   try { t(); }

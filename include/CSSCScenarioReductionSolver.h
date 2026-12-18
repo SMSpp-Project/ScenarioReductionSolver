@@ -45,10 +45,16 @@
  *    kStopTime or kStopIter the best feasible clustering is taken, and if
  *    there is none compute() throws std::runtime_error.
  *
- * The representatives get the probabilities of their clusters, the
- * scenarios having uniform probability 1/N (those of the pool are not
- * used). get_var_value() is not the value of the MILP: it is
- * \f$ \sum_i \frac{1}{N} \min_{ j \in R } \| \xi_i - \xi_j \|_2^\ell \f$,
+ * With the probabilities \f$ p_i \f$ of the pool (those of the
+ * DiscreteScenarioSet, normalized), the deviation of scenario \f$ i \f$
+ * enters the sum of cluster \f$ j \f$ multiplied by \f$ N p_i \f$, which
+ * is 1 for the uniform probabilities of the MILP above, so that each
+ * cluster is charged the probability-weighted discrepancy of its members;
+ * the representatives get the probabilities of their clusters. K is
+ * set_nb_reduced(), or, if that is not called (or is given 0),
+ * ScenarioReductionBlock::get_nb_reduced(). get_var_value() is not the
+ * value of the MILP: it is
+ * \f$ \sum_i p_i \min_{ j \in R } \| \xi_i - \xi_j \|_2^\ell \f$,
  * with \f$ \ell \f$ from DiscreteScenarioSet::get_ell(), i.e., the
  * \f$ \ell \f$-th power of the \f$ \ell \f$-Wasserstein distance from the
  * pool to the best distribution supported on the representatives, the
@@ -237,12 +243,13 @@ private:
  double f_milp_time_limit = 120.0;
 
  int f_N = 0;  ///< total scenarios in pool
- int f_K = 0;  ///< target number of representatives
+ int f_K = 0;   ///< target number of representatives, 0 = the Block's
+ int f_Kc = 0;  ///< the K of the current compute()
 
  /** Pool index mapping: relative [0..f_N-1] → absolute DSS scenario index. */
  std::vector< Index > f_pool_map;
 
- /** Scenario weights (uniform 1/N). */
+ /** Scenario weights, the normalised ones of the pool of the DSS. */
  std::vector< double > f_weights;
 
  /** Pairwise ground costs ||xi_i - xi_j||_2^ell, ell = get_ell(). */
