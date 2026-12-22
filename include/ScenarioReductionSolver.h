@@ -180,6 +180,7 @@ public:
  void set_par( idx_type par , int value ) override;
 
  using Solver::set_par;
+ using Solver::get_int_par;
 
 /*--------------------------------------------------------------------------*/
 

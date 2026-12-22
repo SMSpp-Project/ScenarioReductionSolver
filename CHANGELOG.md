@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScenarioReductionSolver` keeps in view the `get_int_par()` by name, which
+  the one by index it redefines hid when it is the static type of the call
+
 - `ScenarioReductionSolver` and `CSSCScenarioReductionSolver` take K from
   `ScenarioReductionBlock::get_nb_reduced()` when `set_nb_reduced()` is not
   called, as when `DiscreteScenarioSet::init_representative_pool()` builds
