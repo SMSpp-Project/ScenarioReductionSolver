@@ -270,6 +270,7 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
   ? nullptr : inner->get_registered_solvers().front();
  if( ! sub_solver ) {
   sub_cfg->clear();
+  sub_cfg->apply( inner );
   delete sub_cfg;
   throw( std::runtime_error(
    "CSSCScenarioReductionSolver::compute_generic_V_matrix: "
@@ -381,6 +382,7 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
   }
 
  sub_cfg->clear();
+ sub_cfg->apply( inner );
 
  delete sub_cfg;
 
@@ -582,6 +584,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   ? nullptr : milp_block->get_registered_solvers().front();
  if( ! milp_solver ) {
   milp_cfg->clear();
+  milp_cfg->apply( milp_block.get() );
   delete milp_cfg;
   throw( std::runtime_error(
    "CSSCScenarioReductionSolver::solve_cssc_milp: no solver attached" ) );
@@ -599,6 +602,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
     milp_solver->get_var_value() < Inf< double >() );
  if( ! have_feasible ) {
   milp_cfg->clear();
+  milp_cfg->apply( milp_block.get() );
   delete milp_cfg;
   throw( std::runtime_error(
    "CSSCScenarioReductionSolver::solve_cssc_milp: MILP failed (status "
@@ -613,6 +617,7 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
  milp_solver->get_var_solution();
  const double cssc_obj = milp_solver->get_var_value();
  milp_cfg->clear();
+ milp_cfg->apply( milp_block.get() );
  delete milp_cfg;
 
  std::cout << "  CSSC discrepancy (MILP obj) = "

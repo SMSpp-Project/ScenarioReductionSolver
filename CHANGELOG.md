@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `CSSCScenarioReductionSolver` removes and deletes the Solver that it
+  registers to the inner Block and to the MILP of the CSSC, by applying
+  the `clear()`-ed BlockSolverConfig again before deleting it; they were
+  never deleted
+
 - `ScenarioReductionSolver` keeps in view the `get_int_par()` by name, which
   the one by index it redefines hid when it is the static type of the call
 
