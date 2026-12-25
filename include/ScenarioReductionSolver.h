@@ -141,7 +141,10 @@ public:
   * not finite, since the difference of two infinite components is NaN. */
  void set_Block( Block * block ) override;
 
- /** Run the selected heuristic.  Returns kOK on success. */
+ /** Run the selected heuristic.  Returns kOK on success. The Block is
+  * read_lock()-ed for the whole call, unless the identity of the Solver
+  * owns it already [see Block::is_owned_by()]: kBlockLocked is returned if
+  * it cannot be. */
  int compute( bool changedvars = false ) override;
 
  /** Write the solution (representatives + assignments + weights) into the

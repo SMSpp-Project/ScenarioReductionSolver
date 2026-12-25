@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScenarioReductionSolver::compute()` `read_lock()`s the
+  `ScenarioReductionBlock` for the whole call by a `BlockLock`, unless its
+  identity owns it already (as lent to it), as `Block.h` asks of a `Solver`
+  that reads its `Block`, and returns `kBlockLocked` if it cannot be
+  locked; the unit test checks that it waits for a lock of another thread,
+  refuses one of another owner of its thread and goes on under its lent
+  identity
+
 - `ScenarioReductionSolver::set_Block()` and
   `CSSCScenarioReductionSolver::set_Block()` throw `std::invalid_argument`
   if a component of a scenario of the pool is not finite, and so does the

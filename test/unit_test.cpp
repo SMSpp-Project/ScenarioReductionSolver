@@ -29,6 +29,11 @@
  * - a scenario with an infinite component, which set_Block() refuses, the
  *   distance to it being infinite or NaN;
  *
+ * - the lock of the ScenarioReductionBlock in compute(), which waits for a
+ *   lock of another thread, returns kBlockLocked under one of another
+ *   owner in its thread, goes on under one of its identity (as lent to
+ *   it), and gives the Block back;
+ *
  * - DiscreteScenarioSet::init_representative_pool() with the Solver of the
  *   BlockSolverConfig of SRBSCfg-dupacova.txt, i.e., of a file, which reads
  *   K from the ScenarioReductionBlock: the representatives and their
@@ -53,12 +58,16 @@
 #include "ScenarioReductionSolver.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <iostream>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 /*--------------------------------------------------------------------------*/
@@ -337,6 +346,69 @@ static void test_nonfinite_scenario( void )
  }
 
 /*--------------------------------------------------------------------------*/
+// the lock of the ScenarioReductionBlock in compute()
+
+static void test_lock( void )
+{
+ std::cout << "lock" << std::endl;
+ const Scenarios sc = { { 0 } , { 1 } , { 2 } };
+ auto dss = make_dss( sc );
+ ScenarioReductionBlock srb;
+ srb.set_scenario_generator( dss.get() );
+ ScenarioReductionSolver srs;
+ srs.set_nb_reduced( 2 );
+ srs.set_Block( &srb );
+ int other = 0;  // the identity of another owner
+
+ // a lock of another thread: compute() waits until it is given back
+ {
+  std::latch held( 1 );
+  std::latch release( 1 );
+  std::atomic< bool > done = false;
+  bool locked = false;
+  int st = Solver::kUnEval;
+  std::thread holder( [ & ]() {
+   locked = srb.lock( & other );
+   held.count_down();
+   release.wait();
+   if( locked )
+    srb.unlock( & other );
+   } );
+  held.wait();
+  std::thread solver( [ & ]() {
+   st = srs.compute();
+   done = true;
+   } );
+  std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) );
+  const bool waited = ! done;
+  release.count_down();
+  holder.join();
+  solver.join();
+  check( locked && waited && ( st == Solver::kOK ) ,
+         "compute() waits for the lock of another thread" );
+  }
+
+ // a lock of another owner in this thread
+ check( srb.lock( & other ) , "the Block locked by another owner" );
+ check( srs.compute() == Solver::kBlockLocked ,
+        "kBlockLocked under the lock of another owner" );
+ srb.unlock( & other );
+
+ // a lock of the identity of the Solver, as lent to it
+ check( srb.lock( srs.id() ) , "the Block locked by the identity" );
+ check( ( srs.compute() == Solver::kOK ) && srb.is_owned_by( srs.id() ) ,
+        "compute() goes on under its identity" );
+ srb.unlock( srs.id() );
+
+ // the Block is free after compute()
+ const bool free = srb.lock( & other );
+ check( free , "the Block given back" );
+ if( free )
+  srb.unlock( & other );
+ srs.set_Block( nullptr );
+ }
+
+/*--------------------------------------------------------------------------*/
 // the pool chosen by init_representative_pool() with the Solver of a
 // BlockSolverConfig read from a file: the instance of the non-uniform
 // weights, whose optimal representatives are 0 and 11
@@ -428,6 +500,7 @@ int main( void )
   { test_nonuniform_weights , "non-uniform weights" } ,
   { test_invalid_K , "invalid K" } ,
   { test_nonfinite_scenario , "non-finite scenario" } ,
+  { test_lock , "lock" } ,
   { test_representative_pool , "representative pool" } ,
   { test_parameters , "parameters" } };
 
