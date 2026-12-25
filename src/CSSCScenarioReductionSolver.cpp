@@ -21,6 +21,7 @@
 #include "FRowConstraint.h"
 #include "LinearFunction.h"
 #include "Modification.h"
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -359,7 +360,7 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
     V[ i ][ j ] = sub_solver->get_var_value();
     }
     else {
-    static int first_inf_msg = 0;
+    static std::atomic< int > first_inf_msg = 0;
     if( ++first_inf_msg <= 3 )
      std::cout << "    [DIAG] V[" << i << "][" << j
                << "] infeasible (status=" << st << ")\n";

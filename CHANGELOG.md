@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `CSSCScenarioReductionSolver` counts the messages on the infeasible
+  off-diagonal entries of the matrix of the costs in a `std::atomic`, so
+  that two of them computing at once do not race on it
+
 - `CSSCScenarioReductionSolver` removes and deletes the Solver that it
   registers to the inner Block and to the MILP of the CSSC, by applying
   the `clear()`-ed BlockSolverConfig again before deleting it; they were
