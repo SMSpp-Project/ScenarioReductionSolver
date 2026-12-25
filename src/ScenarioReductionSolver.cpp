@@ -78,7 +78,16 @@ void ScenarioReductionSolver::set_Block( Block * block )
  else
   f_weights.assign( nb_atoms , nb_atoms ? 1.0 / nb_atoms : 0.0 );
 
- // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell()
+ // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell(),
+ // which an infinite component would make NaN
+ for( Index i = 0 ; i < nb_atoms ; ++i )
+  for( std::size_t d = 0 ; d < sc_dim ; ++d )
+   if( ! std::isfinite( dss->get_scenario_value( f_pool_map[ i ] , d ) ) )
+    throw( std::invalid_argument(
+     "ScenarioReductionSolver::set_Block: component " + std::to_string( d )
+     + " of scenario " + std::to_string( f_pool_map[ i ] )
+     + " is not finite" ) );
+
  const double ell = dss->get_ell();
  f_dist.assign( nb_atoms , std::vector< double >( nb_atoms , 0.0 ) );
  for( Index i = 0 ; i < nb_atoms ; ++i )

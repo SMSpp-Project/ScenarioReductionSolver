@@ -152,7 +152,9 @@ public:
   * ScenarioReductionBlock carrying a TwoStageStochasticBlock, a
   * StochasticBlock scenario applicator, and a DiscreteScenarioSet, nothing
   * more specific is required, regardless of the underlying problem type.
-  * Call set_nb_reduced() and set_milp_config() before this. */
+  * Call set_nb_reduced() and set_milp_config() before this. Throws
+  * std::invalid_argument if a component of a scenario of the pool is not
+  * finite, since the difference of two infinite components is NaN. */
  void set_Block( Block * block ) override;
 
  /** Run CSSC: Step 1 (V matrix) + Step 2 (MILP partitioning). */

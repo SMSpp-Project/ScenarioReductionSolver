@@ -908,6 +908,17 @@ void solve_scenario_reduction( ScenarioReductionState & state ,
   const auto   pw   = dss.get_pool_weights();
   const auto   dim  = dss.get_scenarioSize();
   const bool   uniform = ( pw.size() != pool.size() );
+  auto check_finite = [ & ]( DiscreteScenarioSet::ScenarioIndex k ) {
+   for( DiscreteScenarioSet::ScenarioSize d = 0 ; d < dim ; ++d )
+    if( ! std::isfinite( dss.get_scenario_value( k , d ) ) )
+     throw( invalid_argument( "solve_scenario_reduction: component " +
+                              std::to_string( d ) + " of scenario " +
+                              std::to_string( k ) + " is not finite" ) );
+   };
+  for( auto k : pool )
+   check_finite( k );
+  for( auto k : sel )
+   check_finite( k );
   double w_ell = 0.0;
   for( std::size_t i = 0 ; i < pool.size() ; ++i ) {
    double min_c = std::numeric_limits< double >::infinity();

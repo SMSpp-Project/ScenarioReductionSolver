@@ -136,7 +136,9 @@ public:
 
  /** Attach to a ScenarioReductionBlock.  Reads the scenario vectors from its
   * DiscreteScenarioSet and builds the pairwise (Euclidean) distance matrix and
-  * the weights of its pool.  Call set_nb_reduced() before compute(). */
+  * the weights of its pool.  Call set_nb_reduced() before compute().
+  * Throws std::invalid_argument if a component of a scenario of the pool is
+  * not finite, since the difference of two infinite components is NaN. */
  void set_Block( Block * block ) override;
 
  /** Run the selected heuristic.  Returns kOK on success. */

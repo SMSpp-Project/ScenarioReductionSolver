@@ -13,7 +13,8 @@ the module and its dependencies (`TwoStageStochasticBlock`, hence
   `ScenarioReductionSolver` (`baseline`, `dupacova`, `bestfit` and
   `firstfit`) on small `DiscreteScenarioSet` filled in memory, whose
   reduction is known by construction: `K = N`, `K = 1`, identical
-  scenarios, non-uniform weights and an invalid `K`. It checks that the `K`
+  scenarios, non-uniform weights, an invalid `K` and a scenario with an
+  infinite component, which `set_Block()` refuses. It checks that the `K`
   representatives are distinct scenarios of the set, that every scenario is
   assigned to one of them, that the weight of a representative is the mass
   of the scenarios assigned to it, and the Wasserstein distance where the

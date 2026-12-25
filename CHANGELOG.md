@@ -30,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScenarioReductionSolver::set_Block()` and
+  `CSSCScenarioReductionSolver::set_Block()` throw `std::invalid_argument`
+  if a component of a scenario of the pool is not finite, and so does the
+  computation of the Wasserstein distance of the reduction in
+  `run_scenario_reduction_test()`, instead of giving NaN distances, which
+  every comparison of the heuristics takes as false; the unit test checks it
+
 - the parsing of the command line of `run_scenario_reduction_test()` throws
   `std::invalid_argument` on a wrong argument, and returns after printing
   the help, instead of ending the process by `exit()`;

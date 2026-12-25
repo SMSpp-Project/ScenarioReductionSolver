@@ -26,6 +26,8 @@
  *   sum of those of the scenarios assigned to it;
  *
  * - the invalid K (0 and N + 1), which compute() refuses;
+ * - a scenario with an infinite component, which set_Block() refuses, the
+ *   distance to it being infinite or NaN;
  *
  * - DiscreteScenarioSet::init_representative_pool() with the Solver of the
  *   BlockSolverConfig of SRBSCfg-dupacova.txt, i.e., of a file, which reads
@@ -53,6 +55,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -307,6 +310,33 @@ static void test_invalid_K( void )
  }
 
 /*--------------------------------------------------------------------------*/
+// a scenario with a component that is not finite is refused by set_Block(),
+// both when it is the only one, which makes the distances to it infinite,
+// and when two are, which makes the distance between them NaN
+
+static void test_nonfinite_scenario( void )
+{
+ std::cout << "non-finite scenario" << std::endl;
+ const double inf = std::numeric_limits< double >::infinity();
+ const std::vector< Scenarios > cases = {
+  { { 0 , 1 } , { inf , 1 } , { 2 , 1 } } ,
+  { { 0 , inf } , { 1 , inf } , { 2 , 0 } } };
+
+ for( const auto & sc : cases ) {
+  auto dss = make_dss( sc );
+  ScenarioReductionBlock srb;
+  srb.set_scenario_generator( dss.get() );
+  ScenarioReductionSolver srs;
+  srs.set_nb_reduced( 2 );
+  bool thrown = false;
+  try { srs.set_Block( &srb ); }
+  catch( const std::invalid_argument & ) { thrown = true; }
+  check( thrown , "a scenario with an infinite component is refused" );
+  srs.set_Block( nullptr );
+  }
+ }
+
+/*--------------------------------------------------------------------------*/
 // the pool chosen by init_representative_pool() with the Solver of a
 // BlockSolverConfig read from a file: the instance of the non-uniform
 // weights, whose optimal representatives are 0 and 11
@@ -397,6 +427,7 @@ int main( void )
   { test_identical_scenarios , "identical scenarios" } ,
   { test_nonuniform_weights , "non-uniform weights" } ,
   { test_invalid_K , "invalid K" } ,
+  { test_nonfinite_scenario , "non-finite scenario" } ,
   { test_representative_pool , "representative pool" } ,
   { test_parameters , "parameters" } };
 

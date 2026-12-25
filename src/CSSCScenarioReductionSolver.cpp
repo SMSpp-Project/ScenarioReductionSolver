@@ -90,8 +90,17 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
  else
   f_weights.assign( N , N ? 1.0 / static_cast< double >( N ) : 0.0 );
 
- // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell()
+ // pairwise ground costs ||xi_i - xi_j||_2^ell, ell = dss->get_ell(),
+ // which an infinite component would make NaN
  const auto sz = dss->get_scenarioSize();
+ for( int i = 0 ; i < N ; ++i )
+  for( std::size_t d = 0 ; d < sz ; ++d )
+   if( ! std::isfinite( dss->get_scenario_value( f_pool_map[ i ] , d ) ) )
+    throw( std::invalid_argument(
+     "CSSCScenarioReductionSolver::set_Block: component "
+     + std::to_string( d ) + " of scenario "
+     + std::to_string( f_pool_map[ i ] ) + " is not finite" ) );
+
  const double ell = dss->get_ell();
  f_dist.assign( N , std::vector< double >( N , 0.0 ) );
  for( int i = 0 ; i < N ; ++i )
