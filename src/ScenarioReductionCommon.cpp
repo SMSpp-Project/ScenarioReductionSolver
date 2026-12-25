@@ -23,6 +23,7 @@
 #include <limits>
 #include <numeric>
 #include <sstream>
+#include <stdexcept>
 
 #include "Configuration.h"
 #include "Solver.h"
@@ -82,7 +83,17 @@ void print_help( const char * program_name )
 
 /*--------------------------------------------------------------------------*/
 
-void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
+[[noreturn]] void bad_argument( const string & msg )
+{
+ throw( std::invalid_argument( "parse_arguments: " + msg ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+// returns false if the help is printed, throws std::invalid_argument on a
+// wrong argument
+
+bool parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
                       int argc , char * argv[] )
 {
  for( int i = 1 ; i < argc ; ++i ) {
@@ -90,82 +101,73 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
 
   if( arg == "-h" || arg == "--help" ) {
    print_help( argv[ 0 ] );
-   exit( 0 );
+   return( false );
    }
   else if( arg == "-i" || arg == "--instance" ) {
    if( i + 1 < argc )
     state.options.instance = std::string( argv[ ++i ] );
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-f" || arg == "--scenario-file" ) {
    if( i + 1 < argc )
     state.options.scenario_file = std::string( argv[ ++i ] );
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-v" || arg == "--verbose" ) {
    if( i + 1 < argc ) {
+    int verbose = 0;
     try {
-     int verbose = stoi( argv[ ++i ] );
-     if( verbose < 0 || verbose > 2 ) {
-      cerr << "Verbose level must be 0, 1, or 2" << endl;
-      exit( 1 );
-      }
-     state.options.verbose = verbose;
+     verbose = stoi( argv[ ++i ] );
      }
     catch( const exception & e ) {
-     cerr << "Invalid verbose level: " << argv[ i ] << endl;
-     exit( 1 );
+     bad_argument( "Invalid verbose level: " + string( argv[ i ] ) );
      }
+    if( verbose < 0 || verbose > 2 )
+     bad_argument( "Verbose level must be 0, 1, or 2" );
+    state.options.verbose = verbose;
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-n" || arg == "--full-scenarios" ) {
    if( i + 1 < argc ) {
+    int full_num = 0;
     try {
-     int full_num = stoi( argv[ ++i ] );
-     if( full_num <= 0 ) {
-      cerr << "Number of full scenarios must be positive" << endl;
-      exit( 1 );
-      }
-     state.options.full_num = full_num;
+     full_num = stoi( argv[ ++i ] );
      }
     catch( const exception & e ) {
-     cerr << "Invalid number of full scenarios: " << argv[ i ] << endl;
-     exit( 1 );
+     bad_argument( "Invalid number of full scenarios: " +
+                   string( argv[ i ] ) );
      }
+    if( full_num <= 0 )
+     bad_argument( "Number of full scenarios must be positive" );
+    state.options.full_num = full_num;
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-r" || arg == "--reduced" ) {
    if( i + 1 < argc ) {
+    int reduced_num = 0;
     try {
-     int reduced_num = stoi( argv[ ++i ] );
-     if( reduced_num <= 0 ) {
-      cerr << "Number of reduced scenarios must be positive" << endl;
-      exit( 1 );
-      }
-     state.options.reduced_num = reduced_num;
+     reduced_num = stoi( argv[ ++i ] );
      }
     catch( const exception & e ) {
-     cerr << "Invalid number of reduced scenarios: " << argv[ i ] << endl;
-     exit( 1 );
+     bad_argument( "Invalid number of reduced scenarios: " +
+                   string( argv[ i ] ) );
      }
+    if( reduced_num <= 0 )
+     bad_argument( "Number of reduced scenarios must be positive" );
+    state.options.reduced_num = reduced_num;
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-m" || arg == "--method" ) {
@@ -173,16 +175,14 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
     string method = argv[ ++i ];
     if( method != "baseline" && method != "dupacova" && method != "bestfit" &&
         method != "firstfit" && method != "cssc" ) {
-     cerr << "Unknown reduction method: " << method << endl;
-     cerr << "Valid methods: baseline, dupacova, bestfit, firstfit,"
-             " cssc" << endl;
-     exit( 1 );
-         }
+     bad_argument( "Unknown reduction method: " + method +
+                   "; valid methods: baseline, dupacova, bestfit,"
+                   " firstfit, cssc" );
+     }
     state.options.method = std::move( method );
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-w" || arg == "--warmstart" ) {
@@ -191,24 +191,21 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
     state.options.warmstart = ( val == "1" || val == "true" ) ? 1 : 0;
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-c" || arg == "--solver-config" ) {
    if( i + 1 < argc )
     state.options.solver_config = std::string( argv[ ++i ] );
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-R" || arg == "--reduction-config" ) {
    if( i + 1 < argc )
     state.options.reduction_config = std::string( argv[ ++i ] );
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-d" || arg == "--cache-dir" ) {
@@ -218,8 +215,7 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
     state.options.cache_dir = std::move( cache_dir );
     }
    else {
-    cerr << "Missing value after " << arg << endl;
-    exit( 1 );
+    bad_argument( "Missing value after " + arg );
     }
    }
   else if( arg == "-s" || arg == "--save-results" )
@@ -233,10 +229,11 @@ void parse_arguments( ScenarioReductionState & state , ProblemHooks & hooks ,
   }
 
  if( state.options.instance.empty() ) {
-  cerr << "Error: Instance path is required (-i or --instance)" << endl;
   print_help( argv[ 0 ] );
-  exit( 1 );
+  bad_argument( "Instance path is required (-i or --instance)" );
   }
+
+ return( true );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -1235,7 +1232,9 @@ int run_scenario_reduction_test( int argc , char * argv[] ,
  try {
   ScenarioReductionState state;
 
-  parse_arguments( state , hooks , argc , argv );
+  if( ! parse_arguments( state , hooks , argc , argv ) )
+   return( 0 );
+
   print_configuration( state );
 
   load( state , hooks );

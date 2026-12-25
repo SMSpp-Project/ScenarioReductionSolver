@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the parsing of the command line of `run_scenario_reduction_test()` throws
+  `std::invalid_argument` on a wrong argument, and returns after printing
+  the help, instead of ending the process by `exit()`;
+  `run_scenario_reduction_test()` returns 1 and 0 in the two cases, as the
+  process did
+
 - `CSSCScenarioReductionSolver` counts the messages on the infeasible
   off-diagonal entries of the matrix of the costs in a `std::atomic`, so
   that two of them computing at once do not race on it
