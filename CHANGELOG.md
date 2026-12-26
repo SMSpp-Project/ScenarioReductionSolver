@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the MILP of `CSSCScenarioReductionSolver` no longer leaks its `Variable`,
+  its `Constraint` and its `Objective`, which an `AbstractBlock` does not
+  delete unless it is told how to
+
 - `CSSCScenarioReductionSolver::compute()` `read_lock()`s the
   `ScenarioReductionBlock` for the whole call by a `BlockLock`, unless its
   identity owns it already, as `ScenarioReductionSolver::compute()` does,

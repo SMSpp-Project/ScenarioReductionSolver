@@ -436,7 +436,14 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
  std::cout << "  Step 2: MILP partitioning (N=" << n << ", K=" << K
            << ")..." << std::endl;
 
+ // an AbstractBlock deletes only the containers it is told how to dispose
+ // of [see BaseGroup::set_storage_deleter()], which own() does, and not the
+ // Objective given to it, which is declared before it so as to outlive it
+ std::unique_ptr< FRealObjective > milp_obj;
  auto milp_block = std::make_unique< AbstractBlock >();
+ const auto own = []( const Vec_Group & groups , auto * c ) {
+  groups.back()->set_storage_deleter( [ c ]( void ) { delete c; } );
+  };
 
  auto * x_vars_p = new std::vector< ColVariable >( n * n );
  auto * u_vars_p = new std::vector< ColVariable >( n );
@@ -455,8 +462,11 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   t_vars[ j ].set_type( ColVariable::kContinuous );
 
  milp_block->add_static_variable( x_vars );
+ own( milp_block->get_static_variable_groups() , x_vars_p );
  milp_block->add_static_variable( u_vars );
+ own( milp_block->get_static_variable_groups() , u_vars_p );
  milp_block->add_static_variable( t_vars );
+ own( milp_block->get_static_variable_groups() , t_vars_p );
 
  // Fix x_ij = 0 for infeasible pairs (V[j][i] < 0 sentinel).
  {
@@ -471,7 +481,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
      con->set_lhs( -Inf< double >() );
      con->set_rhs( 0.0 );
      con->set_function( lf.release() , eNoMod );
-     milp_block->add_static_constraint( *con.release() );
+     auto c = con.release();
+     milp_block->add_static_constraint( *c );
+     own( milp_block->get_static_constraint_groups() , c );
      ++inf_pairs;
      }
   if( inf_pairs > 0 )
@@ -489,7 +501,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
    con->set_lhs( -Inf< double >() );
    con->set_rhs( 0.0 );
    con->set_function( lf.release() , eNoMod );
-   milp_block->add_static_constraint( *con.release() );
+   auto c = con.release();
+   milp_block->add_static_constraint( *c );
+   own( milp_block->get_static_constraint_groups() , c );
    }
 
  // x_jj = u_j  (eq. 27b)
@@ -502,7 +516,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   con->set_lhs( 0.0 );
   con->set_rhs( 0.0 );
   con->set_function( lf.release() , eNoMod );
-  milp_block->add_static_constraint( *con.release() );
+  auto c = con.release();
+  milp_block->add_static_constraint( *c );
+  own( milp_block->get_static_constraint_groups() , c );
   }
 
  // sum_j x_ij = 1  (eq. 28a)
@@ -515,7 +531,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   con->set_lhs( 1.0 );
   con->set_rhs( 1.0 );
   con->set_function( lf.release() , eNoMod );
-  milp_block->add_static_constraint( *con.release() );
+  auto c = con.release();
+  milp_block->add_static_constraint( *c );
+  own( milp_block->get_static_constraint_groups() , c );
   }
 
  // sum_j u_j = K  (eq. 28b)
@@ -528,7 +546,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   con->set_lhs( static_cast< double >( K ) );
   con->set_rhs( static_cast< double >( K ) );
   con->set_function( lf.release() , eNoMod );
-  milp_block->add_static_constraint( *con.release() );
+  auto c = con.release();
+  milp_block->add_static_constraint( *c );
+  own( milp_block->get_static_constraint_groups() , c );
   }
 
  // Absolute-value linearization (Keutchayan et al. eq. 25-26).  For each
@@ -558,7 +578,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
    con->set_lhs( 0.0 );
    con->set_rhs( Inf< double >() );
    con->set_function( lf.release() , eNoMod );
-   milp_block->add_static_constraint( *con.release() );
+   auto c = con.release();
+   milp_block->add_static_constraint( *c );
+   own( milp_block->get_static_constraint_groups() , c );
    }
   // t_j + S_j >= 0
   LinearFunction::v_coeff_pair neg;
@@ -575,7 +597,9 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
    con->set_lhs( 0.0 );
    con->set_rhs( Inf< double >() );
    con->set_function( lf.release() , eNoMod );
-   milp_block->add_static_constraint( *con.release() );
+   auto c = con.release();
+   milp_block->add_static_constraint( *c );
+   own( milp_block->get_static_constraint_groups() , c );
    }
   }
 
@@ -586,10 +610,10 @@ void CSSCScenarioReductionSolver::solve_cssc_milp(
   for( int j = 0 ; j < n ; ++j )
    terms.emplace_back( &t_vars[ j ] , inv_n );
   auto lf  = std::make_unique< LinearFunction >( std::move( terms ) );
-  auto obj = std::make_unique< FRealObjective >( milp_block.get() ,
-                                                 lf.release() );
-  obj->set_sense( Objective::eMin );
-  milp_block->set_objective( obj.release() );
+  milp_obj = std::make_unique< FRealObjective >( milp_block.get() ,
+                                                  lf.release() );
+  milp_obj->set_sense( Objective::eMin );
+  milp_block->set_objective( milp_obj.get() );
   }
 
  milp_block->generate_abstract_variables();
