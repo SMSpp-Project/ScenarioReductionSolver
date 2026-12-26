@@ -34,6 +34,11 @@
  *   owner in its thread, goes on under one of its identity (as lent to
  *   it), and gives the Block back;
  *
+ * - the lock of the ScenarioReductionBlock in
+ *   CSSCScenarioReductionSolver::compute(), which returns kBlockLocked
+ *   under one of another owner in its thread, and gives the Block back
+ *   also when it throws;
+ *
  * - DiscreteScenarioSet::init_representative_pool() with the Solver of the
  *   BlockSolverConfig of SRBSCfg-dupacova.txt, i.e., of a file, which reads
  *   K from the ScenarioReductionBlock: the representatives and their
@@ -53,6 +58,7 @@
 /*--------------------------------------------------------------------------*/
 
 #include "BlockSolverConfig.h"
+#include "CSSCScenarioReductionSolver.h"
 #include "DiscreteScenarioSet.h"
 #include "ScenarioReductionBlock.h"
 #include "ScenarioReductionSolver.h"
@@ -409,6 +415,45 @@ static void test_lock( void )
  }
 
 /*--------------------------------------------------------------------------*/
+// the lock of the ScenarioReductionBlock in
+// CSSCScenarioReductionSolver::compute()
+
+static void test_cssc_lock( void )
+{
+ std::cout << "CSSC lock" << std::endl;
+ const Scenarios sc = { { 0 } , { 1 } , { 2 } };
+ auto dss = make_dss( sc );
+ TwoStageStochasticBlock tssb;
+ StochasticBlock stoch;
+ ScenarioReductionBlock srb;
+ srb.set_scenario_generator( dss.get() );
+ srb.set_stochastic_block( &tssb );
+ srb.set_scenario_applicator( &stoch );
+ CSSCScenarioReductionSolver cssc;
+ cssc.set_nb_reduced( 2 );
+ cssc.set_Block( &srb );
+ int other = 0;  // the identity of another owner
+
+ // a lock of another owner in this thread
+ check( srb.lock( & other ) , "the Block locked by another owner" );
+ check( cssc.compute() == Solver::kBlockLocked ,
+        "kBlockLocked under the lock of another owner" );
+ srb.unlock( & other );
+
+ // the Block free: compute() takes it, throws for want of
+ // set_milp_config() and gives it back
+ bool thrown = false;
+ try { cssc.compute(); }
+ catch( const std::logic_error & ) { thrown = true; }
+ check( thrown , "compute() throws with no set_milp_config()" );
+ const bool free = srb.lock( & other );
+ check( free , "the Block given back" );
+ if( free )
+  srb.unlock( & other );
+ cssc.set_Block( nullptr );
+ }
+
+/*--------------------------------------------------------------------------*/
 // the pool chosen by init_representative_pool() with the Solver of a
 // BlockSolverConfig read from a file: the instance of the non-uniform
 // weights, whose optimal representatives are 0 and 11
@@ -501,6 +546,7 @@ int main( void )
   { test_invalid_K , "invalid K" } ,
   { test_nonfinite_scenario , "non-finite scenario" } ,
   { test_lock , "lock" } ,
+  { test_cssc_lock , "CSSC lock" } ,
   { test_representative_pool , "representative pool" } ,
   { test_parameters , "parameters" } };
 

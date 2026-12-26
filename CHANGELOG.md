@@ -30,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `CSSCScenarioReductionSolver::compute()` `read_lock()`s the
+  `ScenarioReductionBlock` for the whole call by a `BlockLock`, unless its
+  identity owns it already, as `ScenarioReductionSolver::compute()` does,
+  where it took no lock, and returns `kBlockLocked` if it cannot be
+  locked; the unit test checks it under a lock of another owner of its
+  thread, and that the Block is given back when `compute()` throws
+
 - `ScenarioReductionSolver::compute()` `read_lock()`s the
   `ScenarioReductionBlock` for the whole call by a `BlockLock`, unless its
   identity owns it already (as lent to it), as `Block.h` asks of a `Solver`

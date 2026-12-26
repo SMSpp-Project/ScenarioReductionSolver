@@ -131,6 +131,14 @@ int CSSCScenarioReductionSolver::compute( bool /*changedvars*/ )
 
  if( ! get_Block() ) return( kError );
 
+ // the Block is only read here, hence it is read_lock()-ed for the whole
+ // call, unless the identity of this Solver owns it already, and given back
+ // however this ends; one that cannot be locked is reported by the return
+ // value
+ BlockLock lck( f_Block , f_id , true );
+ if( ! lck )
+  return( kBlockLocked );
+
  // K is set_nb_reduced(), or else that of the ScenarioReductionBlock
  f_Kc = f_K;
  if( f_Kc == 0 )
