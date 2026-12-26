@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `CSSCScenarioReductionSolver` `lock()`s the scenario applicator, which
+  it wrote with no lock, by its identity while it writes it, from after the
+  Solver of `set_milp_config()` is attached to the inner Block to before it
+  is detached, and lends that identity to that Solver (`Solver::LentId`),
+  which then finds the inner Block owned; `compute()` returns
+  `kBlockLocked` if the applicator cannot be locked, and when the Solver of
+  a scenario fails the applicator is given back, the identity taken back
+  and the Solver detached, where it stayed attached; the unit test checks
+  it with the `ProbeSolver` of `InnerBSCfg-probe.txt`
+
 - the MILP of `CSSCScenarioReductionSolver` no longer leaks its `Variable`,
   its `Constraint` and its `Objective`, which an `AbstractBlock` does not
   delete unless it is told how to

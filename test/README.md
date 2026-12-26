@@ -18,7 +18,10 @@ the module and its dependencies (`TwoStageStochasticBlock`, hence
   representatives are distinct scenarios of the set, that every scenario is
   assigned to one of them, that the weight of a representative is the mass
   of the scenarios assigned to it, and the Wasserstein distance where the
-  optimum is known.
+  optimum is known. It also checks the locks taken by the two Solver: that
+  of the `ScenarioReductionBlock` and, with the `ProbeSolver` of
+  `InnerBSCfg-probe.txt` on the inner Block, that of the scenario
+  applicator of `CSSCScenarioReductionSolver`.
 
 The reduction of an actual `TwoStageStochasticBlock`, i.e., of the
 instances of a model and with `CSSCScenarioReductionSolver`, which needs a

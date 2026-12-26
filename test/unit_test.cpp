@@ -39,6 +39,15 @@
  *   under one of another owner in its thread, and gives the Block back
  *   also when it throws;
  *
+ * - the lock of the scenario applicator in
+ *   CSSCScenarioReductionSolver::compute(), with the ProbeSolver of
+ *   InnerBSCfg-probe.txt on its inner Block: the applicator is owned by the
+ *   identity of the CSSC while its data are written and while the Solver
+ *   of a scenario runs, that Solver locks the inner Block under the
+ *   identity lent to it, kBlockLocked is returned under a lock of another
+ *   owner, and when the Solver of a scenario fails the applicator is given
+ *   back, the identity taken back and the Solver detached;
+ *
  * - DiscreteScenarioSet::init_representative_pool() with the Solver of the
  *   BlockSolverConfig of SRBSCfg-dupacova.txt, i.e., of a file, which reads
  *   K from the ScenarioReductionBlock: the representatives and their
@@ -57,6 +66,7 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include "AbstractBlock.h"
 #include "BlockSolverConfig.h"
 #include "CSSCScenarioReductionSolver.h"
 #include "DiscreteScenarioSet.h"
@@ -100,6 +110,43 @@ static void check_eq( double a , double b , const std::string & what )
  check( std::abs( a - b ) <= 1e-9 , what + " (got " + std::to_string( a ) +
         ", want " + std::to_string( b ) + ")" );
  }
+
+/*--------------------------------------------------------------------------*/
+/*--------------------------- CLASS ProbeSolver ----------------------------*/
+/*--------------------------------------------------------------------------*/
+/// a Solver that solves nothing and records how the applicator is locked
+/** Each compute() locks the Block under the identity of the Solver, as a
+ * :MILPSolver does, and records whether the scenario applicator is owned by
+ * that identity; the fail_at-th call returns kError. */
+
+class ProbeSolver : public Solver
+{
+ public:
+
+ static Block * applicator;  ///< the Block that has to be owned
+ static int calls;           ///< how many compute() so far
+ static int fail_at;         ///< the compute() returning kError, 0 = none
+ static bool owned;          ///< the applicator owned by every compute()
+
+ int compute( bool changedvars = true ) override {
+  ++calls;
+  BlockLock lck( f_Block , id() );
+  owned = owned && bool( lck ) && applicator->is_owned_by( id() );
+  return( calls == fail_at ? kError : kOK );
+  }
+
+ void get_var_solution( Configuration * solc = nullptr ) override {}
+
+ SMSpp_insert_in_factory_h;
+
+ };  // end( class( ProbeSolver ) )
+
+Block * ProbeSolver::applicator = nullptr;
+int ProbeSolver::calls = 0;
+int ProbeSolver::fail_at = 0;
+bool ProbeSolver::owned = true;
+
+SMSpp_insert_in_factory_cpp_0( ProbeSolver );
 
 /*--------------------------------------------------------------------------*/
 
@@ -454,6 +501,84 @@ static void test_cssc_lock( void )
  }
 
 /*--------------------------------------------------------------------------*/
+// the lock of the scenario applicator in
+// CSSCScenarioReductionSolver::compute(): 3 scenarios, the second row of the
+// V matrix failing at its diagonal, i.e., at the 4th solve
+
+static void test_cssc_applicator_lock( void )
+{
+ std::cout << "CSSC applicator lock" << std::endl;
+ const Scenarios sc = { { 0 } , { 1 } , { 2 } };
+ auto dss = make_dss( sc );
+ ColVariable x;
+ auto inner = new AbstractBlock;
+ inner->add_static_variable( x , "x" );
+ TwoStageStochasticBlock tssb;
+ StochasticBlock stoch;
+ stoch.set_inner_block( inner );
+ ScenarioReductionBlock srb;
+ srb.set_scenario_generator( dss.get() );
+ srb.set_stochastic_block( &tssb );
+ srb.set_scenario_applicator( &stoch );
+
+ auto c = Configuration::deserialize( "InnerBSCfg-probe.txt" );
+ auto bsc = dynamic_cast< BlockSolverConfig * >( c );
+ if( ! bsc ) {
+  delete c;
+  throw( std::invalid_argument(
+		     "InnerBSCfg-probe.txt is not a BlockSolverConfig" ) );
+  }
+
+ CSSCScenarioReductionSolver cssc;
+ cssc.set_milp_config( bsc );
+ cssc.set_nb_reduced( 2 );
+ cssc.set_var_extractor( [ & ]( Block * ) {
+  return( std::vector< ColVariable * >{ & x } );
+  } );
+ int injected = 0;
+ bool written = true;  // the applicator owned whenever it is written
+ cssc.set_data_injector( [ & ]( Block * , const std::vector< double > & ) {
+  ++injected;
+  written = written && stoch.is_owned_by( cssc.id() );
+  } );
+ cssc.set_Block( &srb );
+ int other = 0;  // the identity of another owner
+
+ // a lock of another owner of the applicator in this thread
+ ProbeSolver::applicator = &stoch;
+ ProbeSolver::calls = 0;
+ ProbeSolver::fail_at = 4;
+ ProbeSolver::owned = true;
+ check( stoch.lock( & other ) , "the applicator locked by another owner" );
+ check( ( cssc.compute() == Solver::kBlockLocked ) &&
+        ( ProbeSolver::calls == 0 ) ,
+        "kBlockLocked under a lock of the applicator of another owner" );
+ stoch.unlock( & other );
+
+ // the applicator free: the 4th solve fails, and compute() throws
+ bool thrown = false;
+ try { cssc.compute(); }
+ catch( const std::runtime_error & ) { thrown = true; }
+ check( thrown , "compute() throws when the Solver of a scenario fails" );
+ check( ( ProbeSolver::calls == 4 ) && ProbeSolver::owned ,
+        "the applicator owned by the identity of the CSSC, and the inner "
+        "Block locked by the Solver under it, at every solve" );
+ check( ( injected == 4 ) && written ,
+        "the applicator owned by the identity of the CSSC while written" );
+ check( inner->get_registered_solvers().empty() ,
+        "the Solver of the scenarios detached" );
+ const bool free = stoch.lock( & other );
+ check( free , "the applicator given back" );
+ if( free )
+  stoch.unlock( & other );
+ const bool srb_free = srb.lock( & other );
+ check( srb_free , "the ScenarioReductionBlock given back" );
+ if( srb_free )
+  srb.unlock( & other );
+ cssc.set_Block( nullptr );
+ }
+
+/*--------------------------------------------------------------------------*/
 // the pool chosen by init_representative_pool() with the Solver of a
 // BlockSolverConfig read from a file: the instance of the non-uniform
 // weights, whose optimal representatives are 0 and 11
@@ -547,6 +672,7 @@ int main( void )
   { test_nonfinite_scenario , "non-finite scenario" } ,
   { test_lock , "lock" } ,
   { test_cssc_lock , "CSSC lock" } ,
+  { test_cssc_applicator_lock , "CSSC applicator lock" } ,
   { test_representative_pool , "representative pool" } ,
   { test_parameters , "parameters" } };
 

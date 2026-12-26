@@ -160,7 +160,17 @@ public:
  /** Run CSSC: Step 1 (V matrix) + Step 2 (MILP partitioning). The Block
   * is read_lock()-ed for the whole call, unless the identity of the Solver
   * owns it already [see Block::is_owned_by()]: kBlockLocked is returned if
-  * it cannot be. */
+  * it cannot be. The StochasticBlock applicator of the
+  * ScenarioReductionBlock, which is not a sub-Block of it and which Step 1
+  * writes (StochasticBlock::set_data(), the types and the fixing of the
+  * here-and-now variables), is lock()-ed by the identity of the Solver
+  * while it is written, after the Solver of set_milp_config() has been
+  * attached to its inner Block and before it is detached, and that
+  * identity is lent to them [see Solver::LentId], so that they find the
+  * inner Block owned rather than locked by someone else; kBlockLocked is
+  * returned if the applicator cannot be locked. Both the applicator and the
+  * identity are given back also when an exception leaves Step 1, and the
+  * Solver attached detached. */
  int compute( bool changedvars = false ) override;
 
  /** Write the solution (representatives + assignments + weights) into the
@@ -204,7 +214,9 @@ public:
   * for telling the inner Block's attached Solver that scenario data just
   * changed, using whatever targeted Modification the Block type exposes
   * for the purpose. Called right after every StochasticBlock::set_data(),
-  * with the inner Block and the just-injected scenario data vector. */
+  * with the inner Block and the just-injected scenario data vector, while
+  * the applicator is lock()-ed by the identity of this Solver [see
+  * compute()], which the callable cannot lock under another one. */
  using DataInjector = std::function< void( Block * ,
                                            const std::vector< double > & ) >;
  void set_data_injector( DataInjector injector ) {
@@ -280,11 +292,13 @@ private:
   * the separate live Block the solver actually reuses in Step 1. */
  std::vector< ColVariable * > generic_var_extractor( Block * block ) const;
 
- /** Step 1: build the NxN cost-space matrix V (V[i][j] = cost of scenario i's
-  * optimal first-stage applied to scenario j), reusing one inner Block with
-  * incremental scenario injection (StochasticBlock::set_data(), optionally
-  * followed by the registered DataInjector). */
- std::vector< std::vector< double > > compute_generic_V_matrix();
+ /** Step 1: build the NxN cost-space matrix \p V (V[i][j] = cost of
+  * scenario i's optimal first-stage applied to scenario j), reusing one
+  * inner Block with incremental scenario injection
+  * (StochasticBlock::set_data(), optionally followed by the registered
+  * DataInjector), with the applicator locked as told in compute(); false
+  * is returned if it cannot be locked. */
+ bool compute_generic_V_matrix( std::vector< std::vector< double > > & V );
 
  /** Step 2: solve the MILP partitioning problem (fully generic, uses only
   * SMS++ AbstractBlock / ColVariable / LinearFunction / FRowConstraint). */

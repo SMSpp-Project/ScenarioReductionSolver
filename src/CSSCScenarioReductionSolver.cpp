@@ -21,6 +21,7 @@
 #include "FRowConstraint.h"
 #include "LinearFunction.h"
 #include "Modification.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -160,7 +161,8 @@ int CSSCScenarioReductionSolver::compute( bool /*changedvars*/ )
  std::cout << "CSSC: reducing " << f_N << " -> " << f_Kc
            << " scenarios" << std::endl;
 
- f_V_matrix = compute_generic_V_matrix();
+ if( ! compute_generic_V_matrix( f_V_matrix ) )
+  return( kBlockLocked );
  solve_cssc_milp( f_V_matrix );
 
  return( kOK );
@@ -247,9 +249,12 @@ static void log_V_diagnostics( const std::vector< std::vector< double > > & V ,
 // optimal first-stage solution of scenario i (y*_i) to scenario j's data.
 // A single inner Block is generated once and reused for the whole loop, each
 // scenario is loaded via incremental injection (StochasticBlock::set_data(),
-// optionally followed by the registered DataInjector)
-std::vector< std::vector< double > >
-CSSCScenarioReductionSolver::compute_generic_V_matrix()
+// optionally followed by the registered DataInjector). The applicator, which
+// is written all along, is lock()-ed by the identity of this Solver while it
+// is written, and that identity is lent to the Solver attached to the inner
+// Block, so that they find it owned rather than locked by someone else
+bool CSSCScenarioReductionSolver::compute_generic_V_matrix(
+				std::vector< std::vector< double > > & V )
 {
  const int n = f_N;
 
@@ -258,19 +263,25 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
   srb->get_scenario_generator() );
  const auto scenario_size = dss->get_scenarioSize();
 
- std::vector< std::vector< double > > V( n ,
-                                         std::vector< double >( n , 0.0 ) );
+ V.assign( n , std::vector< double >( n , 0.0 ) );
 
  Block * inner = f_stoch_applicator->get_inner_block();
- inner->generate_abstract_variables();
- inner->generate_abstract_constraints();
- inner->generate_objective();
+ std::vector< ColVariable * > fs_vars;
+ {
+  BlockLock lck( f_stoch_applicator , f_id );
+  if( ! lck )
+   return( false );
 
- // Identify here-and-now variables: the caller-provided extractor if set,
- // else the generic AbstractPath-based fallback. Called after
- // generate_abstract_variables() so pointers are stable
- std::vector< ColVariable * > fs_vars = f_var_extractor
-  ? f_var_extractor( inner ) : generic_var_extractor( inner );
+  inner->generate_abstract_variables();
+  inner->generate_abstract_constraints();
+  inner->generate_objective();
+
+  // Identify here-and-now variables: the caller-provided extractor if set,
+  // else the generic AbstractPath-based fallback. Called after
+  // generate_abstract_variables() so pointers are stable
+  fs_vars = f_var_extractor ? f_var_extractor( inner )
+                            : generic_var_extractor( inner );
+  }
  if( fs_vars.empty() )
   throw( std::runtime_error(
    "CSSCScenarioReductionSolver::compute_generic_V_matrix: "
@@ -281,131 +292,171 @@ CSSCScenarioReductionSolver::compute_generic_V_matrix()
            << " first-stage variables)..." << std::endl;
 
  // Attach solver once, stays for the entire V-matrix loop so that every
- // set_data() call propagates modifications to the solver correctly
- auto * sub_cfg = static_cast< BlockSolverConfig * >( f_milp_config->clone() );
- sub_cfg->apply( inner );
- Solver * sub_solver = inner->get_registered_solvers().empty()
-  ? nullptr : inner->get_registered_solvers().front();
- if( ! sub_solver ) {
+ // set_data() call propagates modifications to the solver correctly; the
+ // Solver so attached are those that were not there before, and they are
+ // detached however this method is left, after the applicator is given back
+ // [see below], since detaching them may lock the inner Block
+ const auto & rs = inner->get_registered_solvers();
+ const std::vector< Solver * > before( rs.begin() , rs.end() );
+ std::unique_ptr< BlockSolverConfig > sub_cfg(
+  static_cast< BlockSolverConfig * >( f_milp_config->clone() ) );
+ const auto detach = [ & ]() {
   sub_cfg->clear();
   sub_cfg->apply( inner );
-  delete sub_cfg;
+  };
+
+ std::vector< Solver * > attached;
+ try {
+  sub_cfg->apply( inner );
+  for( auto s : rs )
+   if( std::find( before.begin() , before.end() , s ) == before.end() )
+    attached.push_back( s );
+  }
+ catch( ... ) {
+  try { detach(); } catch( ... ) {}
+  throw;
+  }
+ if( attached.empty() ) {
+  detach();
   throw( std::runtime_error(
    "CSSCScenarioReductionSolver::compute_generic_V_matrix: "
    "failed to attach solver to inner block" ) );
   }
+ Solver * sub_solver = attached.front();
 
- // Save original types, build continuous-relaxed types for the off-diagonal
- // LP. For kBinary(11) -> kPosUnitary(10): clear the integer bit.
- // This lets the solver treat fixed 0/1 vars as continuous bounds, avoiding
- // unnecessary MIP branching in the off-diagonal solves
- std::vector< ColVariable::var_type > orig_types( fs_vars.size() );
- std::vector< ColVariable::var_type > relax_types( fs_vars.size() );
- for( std::size_t k = 0 ; k < fs_vars.size() ; ++k ) {
-  orig_types[ k ]  = fs_vars[ k ]->get_type();
-  relax_types[ k ] = static_cast< ColVariable::var_type >(
-   static_cast< int >( orig_types[ k ] ) & ~1 );
+ // the applicator is written from here to the end of the loop, hence it is
+ // lock()-ed by the identity of this Solver, which is lent to the Solver
+ // just attached; both are given back before the Solver are detached, also
+ // when an exception leaves the loop
+ BlockLock lck( f_stoch_applicator , f_id );
+ if( ! lck ) {
+  detach();
+  return( false );
   }
+ Solver::LentId lent;
 
- std::vector< double > y_star( fs_vars.size() );
+ try {
+  for( auto s : attached )
+   lent.add( s , f_id );
 
- auto inject_scenario = [ & ]( const std::vector< double > & data ) {
-  if( f_fix_with_mod ) {
-   f_stoch_applicator->set_data( data , eNoBlck , eNoBlck );
-   if( f_data_injector ) f_data_injector( inner , data );
-   }
-  else {
-   f_stoch_applicator->set_data( data , eModBlck , eModBlck );
-   inner->add_Modification( std::make_shared< NBModification >( inner ) );
-   }
-  };
-
- // Main an opportinity cost matrix (V-matrix) loop. For each row i:
- //   (a) solve scenario i on its own (diagonal V[i][i]), recording its
- //       optimal here-and-now solution y*_i;
- //   (b) fix the here-and-now variables at y*_i;
- //   (c) for every other scenario j, inject j's data and re-solve with y*_i
- //       fixed (off-diagonal V[i][j]), this measures how much scenario i's
- //       decision would cost if scenario j were the one that occurred;
- //   (d) unfix, ready for the next row
- for( int i = 0 ; i < n ; ++i ) {
-
-  // (a) Inject scenario i and solve as MIP (original binary types).
-  {
-   std::vector< double > data( scenario_size );
-   for( std::size_t d = 0 ; d < scenario_size ; ++d )
-    data[ d ] = dss->get_scenario_value( f_pool_map[ i ] , d );
-   inject_scenario( data );
+  // Save original types, build continuous-relaxed types for the
+  // off-diagonal LP. For kBinary(11) -> kPosUnitary(10): clear the integer
+  // bit. This lets the solver treat fixed 0/1 vars as continuous bounds,
+  // avoiding unnecessary MIP branching in the off-diagonal solves
+  std::vector< ColVariable::var_type > orig_types( fs_vars.size() );
+  std::vector< ColVariable::var_type > relax_types( fs_vars.size() );
+  for( std::size_t k = 0 ; k < fs_vars.size() ; ++k ) {
+   orig_types[ k ]  = fs_vars[ k ]->get_type();
+   relax_types[ k ] = static_cast< ColVariable::var_type >(
+    static_cast< int >( orig_types[ k ] ) & ~1 );
    }
 
-  {
-   const int st = sub_solver->compute();
-   if( st != Solver::kOK && st != Solver::kLowPrecision )
-    throw( std::runtime_error(
-     "CSSCScenarioReductionSolver::compute_generic_V_matrix: "
-     "MIP diagonal solve failed (status=" + std::to_string( st ) +
-     ") for scenario i=" + std::to_string( i ) ) );
-   }
-  sub_solver->get_var_solution();
-  V[ i ][ i ] = sub_solver->get_var_value();
+  std::vector< double > y_star( fs_vars.size() );
 
-  // Save MIP-optimal first-stage values.
-  for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
-   y_star[ k ] = fs_vars[ k ]->get_value();
-
-  // (b) Relax first-stage vars to continuous and fix them at y*_i.
-  //     Relaxing binary->continuous lets us fix at a slightly-off-integer y*_i
-  //     (MIP solver tolerance) without spurious infeasibility, and avoids
-  //     branching on the fixed vars in the off-diagonal LP
-  for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
-   fs_vars[ k ]->set_type( relax_types[ k ] , eNoMod );
-  for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
-   fs_vars[ k ]->set_value( y_star[ k ] );
-  for( auto * v : fs_vars )
-   v->is_fixed( true , eModBlck );
-
-  // (c) Off-diagonal: inject scenario j, solve with y* fixed.
-  for( int j = 0 ; j < n ; ++j ) {
-   if( j == i ) continue;
-   std::vector< double > data_j( scenario_size );
-   for( std::size_t d = 0 ; d < scenario_size ; ++d )
-    data_j[ d ] = dss->get_scenario_value( f_pool_map[ j ] , d );
-   inject_scenario( data_j );
-   const int st = sub_solver->compute();
-   if( st == Solver::kOK || st == Solver::kLowPrecision ) {
-    sub_solver->get_var_solution();
-    V[ i ][ j ] = sub_solver->get_var_value();
+  auto inject_scenario = [ & ]( const std::vector< double > & data ) {
+   if( f_fix_with_mod ) {
+    f_stoch_applicator->set_data( data , eNoBlck , eNoBlck );
+    if( f_data_injector ) f_data_injector( inner , data );
     }
-    else {
-    static std::atomic< int > first_inf_msg = 0;
-    if( ++first_inf_msg <= 3 )
-     std::cout << "    [DIAG] V[" << i << "][" << j
-               << "] infeasible (status=" << st << ")\n";
-    V[ i ][ j ] = -1.0;  // sentinel: x_ij forced to 0 in MILP
+   else {
+    f_stoch_applicator->set_data( data , eModBlck , eModBlck );
+    inner->add_Modification( std::make_shared< NBModification >( inner ) );
+    }
+   };
+
+  // Main an opportinity cost matrix (V-matrix) loop. For each row i:
+  //   (a) solve scenario i on its own (diagonal V[i][i]), recording its
+  //       optimal here-and-now solution y*_i;
+  //   (b) fix the here-and-now variables at y*_i;
+  //   (c) for every other scenario j, inject j's data and re-solve with
+  //       y*_i fixed (off-diagonal V[i][j]), this measures how much
+  //       scenario i's decision would cost if scenario j were the one that
+  //       occurred;
+  //   (d) unfix, ready for the next row
+  for( int i = 0 ; i < n ; ++i ) {
+
+   // (a) Inject scenario i and solve as MIP (original binary types).
+   {
+    std::vector< double > data( scenario_size );
+    for( std::size_t d = 0 ; d < scenario_size ; ++d )
+     data[ d ] = dss->get_scenario_value( f_pool_map[ i ] , d );
+    inject_scenario( data );
+    }
+
+   {
+    const int st = sub_solver->compute();
+    if( st != Solver::kOK && st != Solver::kLowPrecision )
+     throw( std::runtime_error(
+      "CSSCScenarioReductionSolver::compute_generic_V_matrix: "
+      "MIP diagonal solve failed (status=" + std::to_string( st ) +
+      ") for scenario i=" + std::to_string( i ) ) );
+    }
+   sub_solver->get_var_solution();
+   V[ i ][ i ] = sub_solver->get_var_value();
+
+   // Save MIP-optimal first-stage values.
+   for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
+    y_star[ k ] = fs_vars[ k ]->get_value();
+
+   // (b) Relax first-stage vars to continuous and fix them at y*_i.
+   //     Relaxing binary->continuous lets us fix at a slightly-off-integer
+   //     y*_i (MIP solver tolerance) without spurious infeasibility, and
+   //     avoids branching on the fixed vars in the off-diagonal LP
+   for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
+    fs_vars[ k ]->set_type( relax_types[ k ] , eNoMod );
+   for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
+    fs_vars[ k ]->set_value( y_star[ k ] );
+   for( auto * v : fs_vars )
+    v->is_fixed( true , eModBlck );
+
+   // (c) Off-diagonal: inject scenario j, solve with y* fixed.
+   for( int j = 0 ; j < n ; ++j ) {
+    if( j == i ) continue;
+    std::vector< double > data_j( scenario_size );
+    for( std::size_t d = 0 ; d < scenario_size ; ++d )
+     data_j[ d ] = dss->get_scenario_value( f_pool_map[ j ] , d );
+    inject_scenario( data_j );
+    const int st = sub_solver->compute();
+    if( st == Solver::kOK || st == Solver::kLowPrecision ) {
+     sub_solver->get_var_solution();
+     V[ i ][ j ] = sub_solver->get_var_value();
      }
+     else {
+     static std::atomic< int > first_inf_msg = 0;
+     if( ++first_inf_msg <= 3 )
+      std::cout << "    [DIAG] V[" << i << "][" << j
+                << "] infeasible (status=" << st << ")\n";
+     V[ i ][ j ] = -1.0;  // sentinel: x_ij forced to 0 in MILP
+      }
+    }
+
+   // (d) Unfix and restore the original (binary) types for the next row's
+   //     diagonal MIP. Type restore is silent (eNoMod), mirroring the
+   //     silent relax in (b), the next row's inject_scenario() call is what
+   //     makes the solver observe the restored types
+   for( auto * v : fs_vars )
+    v->is_fixed( false , eModBlck );
+   for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
+    fs_vars[ k ]->set_type( orig_types[ k ] , eNoMod );
+
+   std::cout << "    row " << ( i + 1 ) << "/" << n
+             << "  V[i][i]=" << std::fixed << std::setprecision( 2 )
+             << V[ i ][ i ] << std::endl;
    }
-
-  // (d) Unfix and restore the original (binary) types for the next row's
-  //     diagonal MIP. Type restore is silent (eNoMod), mirroring the silent
-  //     relax in (b), the next row's inject_scenario() call is what makes the
-  //     solver observe the restored types
-  for( auto * v : fs_vars )
-   v->is_fixed( false , eModBlck );
-  for( std::size_t k = 0 ; k < fs_vars.size() ; ++k )
-   fs_vars[ k ]->set_type( orig_types[ k ] , eNoMod );
-
-  std::cout << "    row " << ( i + 1 ) << "/" << n
-            << "  V[i][i]=" << std::fixed << std::setprecision( 2 )
-            << V[ i ][ i ] << std::endl;
+  }
+ catch( ... ) {
+  lent.give_back();
+  lck.unlock();
+  try { detach(); } catch( ... ) {}
+  throw;
   }
 
- sub_cfg->clear();
- sub_cfg->apply( inner );
-
- delete sub_cfg;
+ lent.give_back();
+ lck.unlock();
+ detach();
 
  log_V_diagnostics( V , n );
- return( V );
+ return( true );
  }
 
 /*--------------------------------------------------------------------------*/
