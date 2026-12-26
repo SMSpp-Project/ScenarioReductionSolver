@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which method reduces the scenarios; the module ships `SRSCfg.txt` and
   `SRBSCfg-<method>.txt` for the four methods
 
+- `CSSCScenarioReductionSolver` can be attached by a `BlockSolverConfig`,
+  hence by `DiscreteScenarioSet::init_representative_pool()`: with no
+  scenario applicator in the `ScenarioReductionBlock` it uses a copy of its
+  own, with no father, of the `StochasticBlock` of the
+  `TwoStageStochasticBlock`, the "extra" Configuration of its
+  `ComputeConfig` is the `BlockSolverConfig` of `set_milp_config()`, and
+  `intFixWithMod` and `dblMILPTimeLim` are the parameters of
+  `set_fix_with_modification()` and `set_milp_time_limit()`; before,
+  `set_Block()` threw unless `set_scenario_applicator()` had been called,
+  which only code could do
+
 ### Changed
 
 - the makefiles give the shared library of the module by default, a DLL on

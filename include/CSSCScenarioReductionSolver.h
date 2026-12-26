@@ -84,10 +84,29 @@
  *   } );
  * @endcode
  *
- * The ScenarioReductionBlock requires:
- *   - a TwoStageStochasticBlock (set via set_stochastic_block)
- *   - a StochasticBlock applicator (set via set_scenario_applicator)
- *   - a DiscreteScenarioSet (set via set_scenario_generator)
+ * The ScenarioReductionBlock requires a TwoStageStochasticBlock (set via
+ * set_stochastic_block()) and a DiscreteScenarioSet (set via
+ * set_scenario_generator()); the StochasticBlock that writes the data of a
+ * scenario into the inner Block (the scenario applicator) is the one set
+ * via set_scenario_applicator(), if any, and otherwise a private copy of
+ * that of the TwoStageStochasticBlock [see set_Block()].
+ *
+ * The same holds when the Solver is attached by a BlockSolverConfig, e.g.,
+ * the one that DiscreteScenarioSet::init_representative_pool() applies to
+ * its ScenarioReductionBlock, which carries the TwoStageStochasticBlock
+ * given to DiscreteScenarioSet::set_Block(): the BlockSolverConfig of the
+ * inner Block and of the MILP is the "extra" Configuration of the
+ * ComputeConfig [see set_ComputeConfig()], and the parameters
+ * intFixWithMod and dblMILPTimeLim are those of
+ * set_fix_with_modification() and set_milp_time_limit(); SRBSCfg-cssc.txt
+ * and CSSCCfg.txt in tests/TwoStageStochasticBlock of the SMS++ umbrella
+ * are such a BlockSolverConfig and its ComputeConfig.
+ *
+ * The VarExtractor and the DataInjector are callables, hence they can only
+ * be given by set_var_extractor() and set_data_injector(): a configuration
+ * file gives the generic extractor, and it has to ask for the reload mode
+ * (intFixWithMod 0), since in the default one with no DataInjector the
+ * Solver of the inner Block is not told that the data have changed.
  *
  * \author Minh Duc Pham \n
  *         Dipartimento di Informatica \n
@@ -149,10 +168,16 @@ public:
 /*--------------------------------------------------------------------------*/
 
  /** Attach to a ScenarioReductionBlock. \p block must be a
-  * ScenarioReductionBlock carrying a TwoStageStochasticBlock, a
-  * StochasticBlock scenario applicator, and a DiscreteScenarioSet, nothing
-  * more specific is required, regardless of the underlying problem type.
-  * Call set_nb_reduced() and set_milp_config() before this. Throws
+  * ScenarioReductionBlock carrying a TwoStageStochasticBlock and a
+  * DiscreteScenarioSet, nothing more specific is required, regardless of
+  * the underlying problem type. The scenario applicator is the
+  * StochasticBlock of ScenarioReductionBlock::get_scenario_applicator(), if
+  * any; otherwise it is a copy, owned by this Solver and with no father, of
+  * the StochasticBlock of the TwoStageStochasticBlock (the
+  * "StochasticBlock" group of its netCDF description, read back from an
+  * in-memory image of it), so that the data of the scenarios and the
+  * Solver that Step 1 writes and attaches into its inner Block never touch
+  * the TwoStageStochasticBlock nor send Modification to its Solver. Throws
   * std::invalid_argument if a component of a scenario of the pool is not
   * finite, since the difference of two infinite components is NaN. */
  void set_Block( Block * block ) override;
@@ -170,6 +195,108 @@ public:
   * pool and the best distribution supported on the representatives [see
   * the file notes], not the value of the MILP. */
  OFValue get_var_value() override { return( f_solution_value ); }
+
+/*--------------------------------------------------------------------------*/
+ /// public enum for the int parameters of CSSCScenarioReductionSolver
+ enum int_par_type_CSSC {
+  intFixWithMod = intLastAlgPar ,  ///< see set_fix_with_modification()
+  intLastCSSCPar  ///< first allowed int parameter for derived classes
+  };
+
+ /// public enum for the double parameters of CSSCScenarioReductionSolver
+ enum dbl_par_type_CSSC {
+  dblMILPTimeLim = dblLastAlgPar ,  ///< see set_milp_time_limit()
+  dblLastCSSCPar  ///< first allowed double parameter for derived classes
+  };
+
+/*--------------------------------------------------------------------------*/
+ /// sets the ComputeConfig, whose "extra" Configuration is the MILP one
+ /** Sets the parameters [see set_par()] and then, if the "extra"
+  * Configuration of \p scfg is a BlockSolverConfig, a copy of it becomes
+  * the one of set_milp_config(); an "extra" Configuration of any other type
+  * is refused with std::invalid_argument, while none leaves the one there
+  * as it is. */
+ void set_ComputeConfig( const ComputeConfig * scfg = nullptr ) override;
+
+/*--------------------------------------------------------------------------*/
+ /// sets the int parameters
+ /** Besides those of Solver, the int parameter intFixWithMod (0 or 1, 1 by
+  * default, see set_fix_with_modification()); a value out of range throws
+  * std::invalid_argument. */
+
+ void set_par( idx_type par , int value ) override;
+
+ /// sets the double parameters
+ /** Besides those of Solver, the double parameter dblMILPTimeLim (120 by
+  * default, see set_milp_time_limit()). */
+
+ void set_par( idx_type par , double value ) override;
+
+ using Solver::set_par;
+ using Solver::get_int_par;
+ using Solver::get_dbl_par;
+
+ [[nodiscard]] idx_type get_num_int_par( void ) const override {
+  return( idx_type( intLastCSSCPar ) );
+  }
+
+ [[nodiscard]] idx_type get_num_dbl_par( void ) const override {
+  return( idx_type( dblLastCSSCPar ) );
+  }
+
+ [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
+  if( par == intFixWithMod )
+   return( 1 );
+  return( Solver::get_dflt_int_par( par ) );
+  }
+
+ [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
+  if( par == dblMILPTimeLim )
+   return( 120 );
+  return( Solver::get_dflt_dbl_par( par ) );
+  }
+
+ [[nodiscard]] int get_int_par( idx_type par ) const override {
+  if( par == intFixWithMod )
+   return( f_fix_with_mod ? 1 : 0 );
+  return( Solver::get_int_par( par ) );
+  }
+
+ [[nodiscard]] double get_dbl_par( idx_type par ) const override {
+  if( par == dblMILPTimeLim )
+   return( f_milp_time_limit );
+  return( Solver::get_dbl_par( par ) );
+  }
+
+ [[nodiscard]] idx_type int_par_str2idx( const std::string & name )
+  const override {
+  if( name == "intFixWithMod" )
+   return( intFixWithMod );
+  return( Solver::int_par_str2idx( name ) );
+  }
+
+ [[nodiscard]] idx_type dbl_par_str2idx( const std::string & name )
+  const override {
+  if( name == "dblMILPTimeLim" )
+   return( dblMILPTimeLim );
+  return( Solver::dbl_par_str2idx( name ) );
+  }
+
+ [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
+  const override {
+  static const std::string fwm = "intFixWithMod";
+  if( idx == intFixWithMod )
+   return( fwm );
+  return( Solver::int_par_idx2str( idx ) );
+  }
+
+ [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
+  const override {
+  static const std::string mtl = "dblMILPTimeLim";
+  if( idx == dblMILPTimeLim )
+   return( mtl );
+  return( Solver::dbl_par_idx2str( idx ) );
+  }
 
 /*--------------------------------------------------------------------------*/
 
@@ -212,7 +339,8 @@ public:
   * compute(); must satisfy 0 < K <= N). */
  void set_nb_reduced( int K ) { f_K = K; }
 
- /** Wall-clock time limit (seconds) for the Step-2 partitioning MILP. */
+ /** Wall-clock time limit (seconds) for the Step-2 partitioning MILP, as
+  * dblMILPTimeLim. */
  void set_milp_time_limit( double seconds ) { f_milp_time_limit = seconds; }
 
  /** Chooses how Step 1 tells the Solver of the inner Block that the data
@@ -221,7 +349,7 @@ public:
   * set_data_injector(), if any, sends the targeted one (with none, the
   * Solver is not told); false, the data are written with their
   * Modifications and an NBModification of the inner Block follows, so that
-  * the Solver reloads it. */
+  * the Solver reloads it. As intFixWithMod (1 = true). */
  void set_fix_with_modification( bool fwm ) { f_fix_with_mod = fwm; }
 
 /*--------------------------------------------------------------------------*/
@@ -230,6 +358,11 @@ private:
 
  TwoStageStochasticBlock * f_tssb             = nullptr;
  StochasticBlock         * f_stoch_applicator = nullptr;
+
+ /** The copy of the StochasticBlock of the TwoStageStochasticBlock that is
+  * the scenario applicator when the ScenarioReductionBlock gives none [see
+  * set_Block()]; owned, with no father. */
+ std::unique_ptr< Block > f_own_applicator;
  BlockSolverConfig       * f_milp_config      = nullptr;
  VarExtractor              f_var_extractor;
 

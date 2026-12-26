@@ -21,6 +21,7 @@
 #include "FRowConstraint.h"
 #include "LinearFunction.h"
 #include "Modification.h"
+#include "SMSnetCDF.h"
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -44,6 +45,8 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
  if( block == f_Block ) return;
 
  Solver::set_Block( block );
+ f_stoch_applicator = nullptr;
+ f_own_applicator.reset();
  if( ! f_Block ) return;
 
  auto * srb = dynamic_cast< ScenarioReductionBlock * >( f_Block );
@@ -59,13 +62,37 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
    "CSSCScenarioReductionSolver::set_Block: "
    "ScenarioReductionBlock must contain a TwoStageStochasticBlock" ) );
 
- f_stoch_applicator = dynamic_cast< StochasticBlock * >(
-  srb->get_scenario_applicator() );
- if( ! f_stoch_applicator )
-  throw( std::invalid_argument(
-   "CSSCScenarioReductionSolver::set_Block: "
-   "ScenarioReductionBlock must contain a StochasticBlock scenario "
-   "applicator" ) );
+ if( auto applicator = srb->get_scenario_applicator() ) {
+  f_stoch_applicator = dynamic_cast< StochasticBlock * >( applicator );
+  if( ! f_stoch_applicator )
+   throw( std::invalid_argument(
+    "CSSCScenarioReductionSolver::set_Block: the scenario applicator of "
+    "the ScenarioReductionBlock is not a StochasticBlock" ) );
+  }
+ else {
+  // a copy of the StochasticBlock of the TwoStageStochasticBlock, read back
+  // from the "StochasticBlock" group of an image of the latter, with no
+  // father, so that what Step 1 writes into it reaches nobody else
+  NcMemFile::Image image;
+  static_cast< const Block * >( f_tssb )->serialize( image , eBlockFile );
+  {
+   NcMemFile file( image );
+   f_own_applicator.reset( Block::new_Block(
+    file.getGroup( "Block_0" ).getGroup( "StochasticBlock" ) , nullptr ) );
+   }
+  f_stoch_applicator = dynamic_cast< StochasticBlock * >(
+   f_own_applicator.get() );
+  if( ( ! f_stoch_applicator ) || ( ! f_stoch_applicator->get_inner_block() ) )
+   throw( std::invalid_argument(
+    "CSSCScenarioReductionSolver::set_Block: no StochasticBlock with an "
+    "inner Block in the TwoStageStochasticBlock" ) );
+
+  // the DataMapping are resolved against the inner Block of the copy, as
+  // a mapping of the inner Block itself (empty path) is not resolved when
+  // the StochasticBlock is read with no father
+  for( const auto & m : f_stoch_applicator->get_data_mappings() )
+   m->set_caller_from_reference( f_stoch_applicator->get_inner_block() );
+  }
 
  auto * dss = dynamic_cast< DiscreteScenarioSet * >(
   srb->get_scenario_generator() );
@@ -122,6 +149,56 @@ void CSSCScenarioReductionSolver::set_Block( Block * block )
  }
 
 /*--------------------------------------------------------------------------*/
+/*--------------------------- set_ComputeConfig ----------------------------*/
+/*--------------------------------------------------------------------------*/
+
+void CSSCScenarioReductionSolver::set_ComputeConfig(
+                                                 const ComputeConfig * scfg )
+{
+ std::lock_guard< std::recursive_mutex > lock( f_mutex );
+
+ Solver::set_ComputeConfig( scfg );
+
+ if( ( ! scfg ) || ( ! scfg->f_extra_Configuration ) )
+  return;
+
+ auto bsc = dynamic_cast< BlockSolverConfig * >(
+                                              scfg->f_extra_Configuration );
+ if( ! bsc )
+  throw( std::invalid_argument(
+   "CSSCScenarioReductionSolver::set_ComputeConfig: the extra "
+   "Configuration is not a BlockSolverConfig" ) );
+
+ set_milp_config( bsc->clone() );
+ }
+
+/*--------------------------------------------------------------------------*/
+/*-------------------------------- set_par ---------------------------------*/
+/*--------------------------------------------------------------------------*/
+
+void CSSCScenarioReductionSolver::set_par( idx_type par , int value )
+{
+ if( par == intFixWithMod ) {
+  if( ( value < 0 ) || ( value > 1 ) )
+   throw( std::invalid_argument( "CSSCScenarioReductionSolver::set_par: "
+                                 "intFixWithMod must be 0 or 1" ) );
+  f_fix_with_mod = value;
+  }
+ else
+  Solver::set_par( par , value );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void CSSCScenarioReductionSolver::set_par( idx_type par , double value )
+{
+ if( par == dblMILPTimeLim )
+  f_milp_time_limit = value;
+ else
+  Solver::set_par( par , value );
+ }
+
+/*--------------------------------------------------------------------------*/
 /*-------------------------------- compute ---------------------------------*/
 /*--------------------------------------------------------------------------*/
 
@@ -145,7 +222,8 @@ int CSSCScenarioReductionSolver::compute( bool /*changedvars*/ )
  if( ! f_milp_config )
   throw( std::logic_error(
    "CSSCScenarioReductionSolver::compute: "
-   "call set_milp_config() before compute()" ) );
+   "no BlockSolverConfig for the MILP, by set_milp_config() or by the "
+   "extra Configuration of the ComputeConfig" ) );
 
  mod_clear();
 

@@ -23,6 +23,15 @@ problem the scenarios describe and apply unchanged to any stochastic model.
   Baseline selection by weight, Dupacova forward selection, and the BestFit
   and FirstFit local searches.
 - `CSSCScenarioReductionSolver` implements Cost-Space Scenario Clustering (CSSC) algorithm. It groups scenarios based on their impact on the objective value in the cost space, such that scenarios with similar cost-space distances are clustered together.
+  It needs the `TwoStageStochasticBlock` of the scenarios, which
+  `DiscreteScenarioSet` hands to the `ScenarioReductionBlock` once given by
+  its `set_Block()`, and writes the data of each scenario through its own
+  copy of the `StochasticBlock` of that Block (or through the one of
+  `ScenarioReductionBlock::set_scenario_applicator()`), so that it can be
+  attached by a `BlockSolverConfig` read from a file: the
+  `BlockSolverConfig` of its MILPs is the "extra" Configuration of its
+  `ComputeConfig`, and `intFixWithMod` and `dblMILPTimeLim` are its
+  parameters.
 
 
 ## Getting started
